@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { TripDayNav } from "./trip-day-nav";
 import "leaflet/dist/leaflet.css";
 import type { LayerGroup, Map as LeafletMap } from "leaflet";
 import type { DayEntry, ExtraStop, TripBook, TripDay } from "../lib/trip";
@@ -178,18 +179,7 @@ export function TripMap({
 
   return (
     <section className="map-view">
-      <div className="daystrip dayjump">
-        {trip.days.map((item) => {
-          const chip = dayChip(item, trip.cityNames);
-          const on = item.id === day.id;
-          return (
-            <button key={item.id} type="button" className={on ? "daychip on" : "daychip"} aria-current={on ? "date" : undefined} onClick={() => onDay(item.id)}>
-              <b>{chip.num}</b>
-              {chip.hint ? <small>{chip.hint}</small> : null}
-            </button>
-          );
-        })}
-      </div>
+      <TripDayNav trip={trip} dayId={day.id} onDay={onDay} />
       <div className="map-canvas" ref={host} />
       <div className="map-bar">
         {pending ? <p className="tiny">定位緊 {pending} 個地點…</p> : null}

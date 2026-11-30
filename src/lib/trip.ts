@@ -7,6 +7,16 @@ export type TripImage = {
 
 import { canMap, cityCenter, cityKeyFor, mapQuery, townOfAddress } from "./geocode.ts";
 
+/** Optional booking flag on a place, meal, stay, or ride. Omitted = no chip. */
+export type BookingStatus = "booked" | "needed";
+
+/** Short scannable warning or note on a day or entry. */
+export type TripCallout = {
+  tone: "warning" | "info";
+  lead?: string;
+  text: string;
+};
+
 export type TripSpot = {
   /** Stable id, e.g. "dec18-sight-1". Synthesized at parse time when the JSON omits it. */
   id: string;
@@ -27,6 +37,11 @@ export type TripSpot = {
   dwellMin?: number;
   /** Google Maps link the user pasted when adding this place in-app. */
   mapsUrl?: string;
+  /** booked | needed. Omitted = no booking chip (backward compatible). */
+  bookingStatus?: BookingStatus;
+  /** Optional clock or lead, e.g. "08:30" or "早上". */
+  at?: string;
+  callouts?: TripCallout[];
 };
 
 /** A dining entry: café / bar / restaurant / meal. Same display fields as a
@@ -51,6 +66,11 @@ export type TripMeal = {
   dwellMin?: number;
   /** Google Maps link the user pasted when adding this place in-app. */
   mapsUrl?: string;
+  /** booked | needed. Omitted = no booking chip (backward compatible). */
+  bookingStatus?: BookingStatus;
+  /** Optional clock or lead, e.g. "08:30" or "早上". */
+  at?: string;
+  callouts?: TripCallout[];
 };
 
 /** A stay entry: one hotel per day (night's hotel, or checkout on the last
@@ -94,6 +114,9 @@ export type TripDay = {
   /** Optional day start clock (HH:MM, 24h). Used with dwellMin + travelMin
    *  to show planned arrival/leave on 今日規劃. */
   startTime?: string;
+  /** Cities visited this date (transfer days). Omitted = [day.city]. */
+  cities?: string[];
+  callouts?: TripCallout[];
 };
 
 export type RationalePoint = { label: string; text: string };
@@ -131,6 +154,11 @@ export type Ride = {
   /** Planned minutes for this leg (1–720). Omitted = not estimated yet.
    *  Preferred over parsing `detail`; kept in sync with detail text. */
   travelMin?: number;
+  /** Minutes of slack after this leg, e.g. station buffer before a train. */
+  bufferMin?: number;
+  bookingStatus?: BookingStatus;
+  at?: string;
+  callouts?: TripCallout[];
 };
 
 export type DayMeal = {
@@ -599,6 +627,53 @@ export function sunLine(day: TripDay): string {
   return [rise, set].filter(Boolean).join(" · ");
 }
 
+
+function parseBookingStatus(value: unknown): BookingStatus | undefined {
+  const raw = asString(value).trim().toLowerCase();
+  if (raw === "booked" || raw === "needed") return raw;
+  return undefined;
+}
+
+function parseCallouts(value: unknown): TripCallout[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    const text = asString(row.text).trim();
+    if (!text) return [];
+    const tone = asString(row.tone).trim() === "warning" ? "warning" : "info";
+    const lead = asString(row.lead).trim();
+    const out: TripCallout = { tone, text };
+    if (lead) out.lead = lead;
+    return [out];
+  });
+}
+
+function parseCities(value: unknown, fallback: string): string[] | undefined {
+  const raw = Array.isArray(value) ? value : [];
+  const cities = raw.map((item) => asString(item).trim()).filter(Boolean);
+  if (!cities.length) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const city of [...cities, fallback]) {
+    const key = city.toLowerCase();
+    if (!city || seen.has(key)) continue;
+    seen.add(key);
+    out.push(city);
+  }
+  return out.length ? out : undefined;
+}
+
+function applyEntryExtras<T extends { badge: string; name: string; html: string }>(row: Record<string, unknown>, out: T): T {
+  const status = parseBookingStatus(row.bookingStatus);
+  if (status) (out as T & { bookingStatus?: BookingStatus }).bookingStatus = status;
+  const at = asString(row.at).trim();
+  if (at) (out as T & { at?: string }).at = at.slice(0, 40);
+  const callouts = parseCallouts(row.callouts);
+  if (callouts.length) (out as T & { callouts?: TripCallout[] }).callouts = callouts;
+  return out;
+}
+
 function parseEntryFields(item: Record<string, unknown>): Omit<TripSpot, "id"> {
   const rawHtml = asString(item.html);
   let name = asString(item.name).trim();
@@ -631,6 +706,7 @@ function parseEntryFields(item: Record<string, unknown>): Omit<TripSpot, "id"> {
   if (dwell) out.dwellMin = dwell;
   const maps = safeMapsUrl(item.mapsUrl);
   if (maps) out.mapsUrl = maps;
+  applyEntryExtras(item, out);
   return out;
 }
 
@@ -675,6 +751,9 @@ function parseMeals(value: unknown, dayId: string): TripMeal[] {
         html: entry.html,
         ...(entry.dwellMin ? { dwellMin: entry.dwellMin } : {}),
         ...(entry.mapsUrl ? { mapsUrl: entry.mapsUrl } : {}),
+        ...(entry.bookingStatus ? { bookingStatus: entry.bookingStatus } : {}),
+        ...(entry.at ? { at: entry.at } : {}),
+        ...(entry.callouts ? { callouts: entry.callouts } : {}),
       },
     ];
   });
@@ -1079,6 +1158,14 @@ function parseRides(value: unknown): Ride[] {
       entry: asString(row.entry).trim(),
     };
     if (travel) ride.travelMin = travel;
+    const buffer = clampTravel(row.bufferMin);
+    if (buffer) ride.bufferMin = buffer;
+    const status = parseBookingStatus(row.bookingStatus);
+    if (status) ride.bookingStatus = status;
+    const at = asString(row.at).trim();
+    if (at) ride.at = at.slice(0, 40);
+    const callouts = parseCallouts(row.callouts);
+    if (callouts.length) ride.callouts = callouts;
     return [ride];
   });
 }
@@ -1270,6 +1357,10 @@ function parseDay(value: unknown, index: number): TripDay {
   };
   const start = normalizeStartTime(day.startTime);
   if (start) parsed.startTime = start;
+  const cities = parseCities(day.cities, parsed.city);
+  if (cities) parsed.cities = cities;
+  const callouts = parseCallouts(day.callouts);
+  if (callouts.length) parsed.callouts = callouts;
   // Timeline is validated against the parsed entries (unknown id / duplicate -> legacy path).
   parsed.timeline = parseTimeline(day.timeline, parsed.spots, parsed.meals, parsed.hotels);
   return parsed;

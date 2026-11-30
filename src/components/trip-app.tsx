@@ -1,7 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { TripMap } from "./trip-map";
 import { TripLibrary } from "./trip-library";
-import { SecHead } from "./trip-chrome";
+import { BookChip, CalloutList, DayNotice, KeepTerms, SecHead } from "./trip-chrome";
+import { TripDayNav } from "./trip-day-nav";
+import { TripOverview } from "./trip-overview";
+import { TransferStep } from "./transfer-step";
+import { bookingStatusOf, bookingTally, dateOfDay, dayMetaParts, displayStopTime, entryCallouts, followNextStop, formatDayDate, formatLegDuration, isTransferRide, landingTab, pinNextStop, shortStopName, spotTitleLines, tripHasStarted, type FollowedStop } from "@/lib/trip-read";
 import {
   BookOpen,
   CalendarDays,
@@ -103,7 +107,7 @@ import {
   type Ride,
   type TripSnapshot,
 } from "@/lib/trip";
-import { t } from "@/lib/i18n";
+import { getLocale, t } from "@/lib/i18n";
 import { DrivePanel } from "@/components/drive-panel";
 import { syncTripDriveIfDue } from "@/lib/drive-sync";
 import { AI_TRIP_PROMPT, planningPackPrompt, wishUpdatePrompt, type PlanPackDay } from "@/lib/ai-prompt";
@@ -243,7 +247,8 @@ function mountBookingChecks(root: HTMLElement, tripId: string, allRows: boolean)
       any = true;
       const cell = document.createElement("td");
       cell.className = "book-cell";
-      cell.append(bookingBox(tripId, name.slice(0, 96), Boolean(checks[name.slice(0, 96)]), row));
+      const rowBooked = /已訂/.test(blob) && !/未訂/.test(blob);
+      cell.append(bookingBox(tripId, name.slice(0, 96), Boolean(checks[name.slice(0, 96)] || rowBooked), row));
       row.prepend(cell);
     });
     if (!any) return;
@@ -319,9 +324,21 @@ function bookingKeys(trip: TripBook): string[] {
 }
 
 function bookingProgress(trip: TripBook): { done: number; total: number } {
-  const keys = bookingKeys(trip);
-  const checks = loadChecks(trip.id);
-  return { done: keys.filter((key) => checks[key]).length, total: keys.length };
+  return bookingTally(trip, loadChecks(trip.id));
+}
+
+function cardBookingStatus(
+  item: { name?: string; badge?: string; html?: string; note?: string; detail?: string; bookingStatus?: "booked" | "needed" },
+  keys: string[],
+  checks: Record<string, boolean>,
+) {
+  const explicit = bookingStatusOf({ ...item, name: item.name || "" });
+  if (explicit) return explicit;
+  const name = (item.name || "").trim();
+  if (!name) return undefined;
+  const hit = keys.find((key) => key.includes(name) || name.includes(key) || key.includes(name.slice(0, 8)));
+  if (hit && checks[hit]) return "booked";
+  return undefined;
 }
 
 function plainText(html: string): string {
@@ -495,9 +512,10 @@ export function TripApp() {
       for (const key of ["money", "start", "end", "name", "dest", "book", "pick", "day"]) url.searchParams.delete(key);
       window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     } else if (!returning && live) {
+      const opened = landingTab(live);
       setOpenId(live.id);
-      setTab("days");
-      setDayId(todayDay(live)?.id || "");
+      setTab(opened.tab);
+      setDayId(opened.dayId);
     } else if (!returning && ui.openId && stored.some((trip) => trip.id === ui.openId)) {
       setOpenId(ui.openId);
       setTab(ui.tab);
@@ -695,10 +713,10 @@ export function TripApp() {
             <TripLibrary
               trips={ordered}
               onOpen={(trip) => {
-                const today = todayDay(trip);
+                const opened = landingTab(trip);
                 setOpenId(trip.id);
-                setTab(today ? "days" : "");
-                setDayId(today?.id || trip.days[0]?.id || "");
+                setTab(opened.tab);
+                setDayId(opened.dayId);
                 setStatus("");
                 setError("");
               }}
@@ -809,12 +827,13 @@ function Book({
   onBack: () => void;
   onTrip: (next: TripBook) => void;
 }) {
-  const activeTab = tab || (trip.days.length ? "days" : "overview");
+  const activeTab = tab || "overview";
   const activeDay = trip.days.find((day) => day.id === dayId) || trip.days[0];
   const [lightbox, setLightbox] = useState("");
   const [entryAt, setEntryAt] = useState<DayEntry | null>(null);
   const [topicAt, setTopicAt] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [query, setQuery] = useState("");
   const [checkTick, setCheckTick] = useState(0);
   const [visitTick, setVisitTick] = useState(0);
@@ -894,7 +913,7 @@ function Book({
         ? activeTab
         : "overview";
   // Dock highlight: 總覽 / 指南 / 費用 are reached through 更多.
-  const dockTab: DockTab = rootTab === "overview" || rootTab === "guides" ? "more" : (rootTab as DockTab);
+  const dockTab: DockTab | "" = rootTab === "overview" ? "" : rootTab === "guides" ? "more" : (rootTab as DockTab);
 
   const costs = useMemo(() => tripCosts(trip), [trip]);
 
@@ -983,6 +1002,8 @@ function Book({
   const topicHtml = useMemo(() => (topic ? presentSlice(topic.html) : ""), [topic]);
   const progress = useMemo(() => bookingProgress(trip), [trip, checkTick]);
   const visits = useMemo(() => loadVisits(trip.id), [trip.id, visitTick]);
+  const checks = useMemo(() => loadChecks(trip.id), [trip.id, checkTick]);
+  const bookKeys = useMemo(() => bookingKeys(trip), [trip, checkTick]);
   const hits = useMemo(() => (searching ? searchTrip(trip, query) : []), [searching, trip, query]);
   const entrySpot = activeDay && entryAt?.kind === "spot" ? activeDay.spots[entryAt.index] : undefined;
   const entryMeal = activeDay && entryAt?.kind === "meal" ? activeDay.meals[entryAt.index] : undefined;
@@ -999,17 +1020,11 @@ function Book({
   const spotView = useMemo(() => (detailItem ? presentSpot(detailItem) : null), [detailItem]);
   let screenTitle = trip.title;
   if (detailItem) screenTitle = detailItem.name;
-  else if (rootTab === "days" && activeDay) screenTitle = activeDay.label || activeDay.title;
-  else if (rootTab === "transport") screenTitle = t("tab.transport");
-  else if (rootTab === "map") screenTitle = t("tab.map");
-  else if (rootTab === "more") screenTitle = t("tab.more");
   else if (activeTab === "costs") screenTitle = t("tab.costs");
-  else if (rootTab === "eat") screenTitle = t("tab.eat");
   else if (topic) screenTitle = topic.title === "內容" && openGuide ? openGuide.label : topic.title;
   else if (openGuide) screenTitle = openGuide.label;
   else if (rootTab === "guides") screenTitle = t("tab.guides");
-  else screenTitle = t("tab.overview");
-  const subScreen = Boolean(searching || detailItem || topic || openGuide || activeTab === "costs" || rootTab === "guides" || (rootTab === "overview" && activeTab !== "costs" && trip.days.length));
+  const subScreen = Boolean(searching || detailItem || topic || openGuide || activeTab === "costs" || rootTab === "guides");
 
   function openCosts() {
     costsFrom.current = rootTab === "overview" ? "overview" : "more";
@@ -1051,6 +1066,10 @@ function Book({
   }
 
   function goBack() {
+    if (planning) {
+      setPlanning(false);
+      return;
+    }
     if (searching) {
       setSearching(false);
       setQuery("");
@@ -1085,6 +1104,7 @@ function Book({
 
   function openDock(id: string) {
     setSearching(false);
+    setPlanning(false);
     setQuery("");
     setEntryAt(null);
     setTopicAt(null);
@@ -1110,9 +1130,26 @@ function Book({
           <p className="top-title">{screenTitle}</p>
         )}
         {searching ? null : (
-          <button className="icon-btn" type="button" aria-label="搜尋" onClick={() => setSearching(true)}>
-            <Search size={18} aria-hidden="true" />
-          </button>
+          <>
+            <button
+              className={rootTab === "overview" && activeTab !== "costs" ? "text-btn on" : "text-btn"}
+              type="button"
+              aria-current={rootTab === "overview" && activeTab !== "costs" ? "page" : undefined}
+              onClick={() => {
+                setSearching(false);
+                setPlanning(false);
+                setEntryAt(null);
+                setTopicAt(null);
+                onTab("overview");
+                window.scrollTo({ top: 0 });
+              }}
+            >
+              {t("read.overview")}
+            </button>
+            <button className="icon-btn" type="button" aria-label={t("read.search")} onClick={() => setSearching(true)}>
+              <Search size={18} aria-hidden="true" />
+            </button>
+          </>
         )}
       </header>
       <main ref={mainRef}>
@@ -1192,38 +1229,17 @@ function Book({
           />
         ) : null}
 
-        {!searching && !detailItem && rootTab === "overview" && activeTab !== "costs" ? (
+        {!searching && !detailItem && !planning && rootTab === "overview" && activeTab !== "costs" ? (
           <article className="screen reading">
-            <SecHead as="h1" title={trip.title} en={t("sec.overviewEn")} />
-            {trip.subtitle ? <p className="lede">{trip.subtitle}</p> : null}
-            {trip.tagline ? <p className="lede">{trip.tagline}</p> : null}
-            {[...new Set(trip.days.map((day) => day.city).filter(Boolean))].length ? (
-              <div className="dayfacts">
-                {[...new Set(trip.days.map((day) => day.city).filter(Boolean))].map((city) => (
-                  <button
-                    className="dayfact"
-                    type="button"
-                    key={city}
-                    onClick={() => {
-                      const day = trip.days.find((item) => item.city === city);
-                      if (!day) return;
-                      onDay(day.id);
-                      onTab("days");
-                    }}
-                  >
-                    {cityLabel(city, trip.cityNames)}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {progress.total ? (
-              <>
-                <p className="booked-line">已訂 {progress.done}／{progress.total}</p>
-                <div className="meter" aria-hidden="true">
-                  <span style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
-                </div>
-              </>
-            ) : null}
+            <TripOverview
+              trip={trip}
+              started={tripHasStarted(trip)}
+              onDay={(id) => {
+                onDay(id);
+                onTab("days");
+                window.scrollTo({ top: 0 });
+              }}
+            />
             {costs.count ? (
               <button className="cost-entry" type="button" onClick={openCosts}>
                 <span>
@@ -1233,14 +1249,43 @@ function Book({
                 <strong>{totalsLine(costs.totals)}</strong>
               </button>
             ) : null}
-            <Overview html={trip.overviewHtml} tripId={trip.id} />
+            {trip.overviewHtml ? (
+              <details className="overview-source">
+                <summary>
+                  <span className="sec-head">
+                    <h2>{t("read.fullOverview")}</h2>
+                    <span className="sec-en">{t("read.fullOverviewEn")}</span>
+                    <span className="sec-line" aria-hidden="true" />
+                  </span>
+                </summary>
+                <Overview html={trip.overviewHtml} tripId={trip.id} />
+              </details>
+            ) : null}
           </article>
         ) : null}
 
-        {!searching && !detailItem && rootTab === "days" && activeDay ? (
+        {!searching && !detailItem && planning && rootTab === "days" && activeDay ? (
+          <section className="screen planner-sheet">
+            <div className="day-tools">
+              <button className="btn primary" type="button" onClick={() => setPlanning(false)}>
+                {t("read.closeEditor")}
+              </button>
+            </div>
+            <DayPlanner key={`plan-${activeDay.id}`} trip={trip} day={activeDay} onTrip={onTrip} />
+            <ExtraStops tripId={trip.id} dayId={activeDay.id} canAdd />
+          </section>
+        ) : null}
+
+        {!searching && !detailItem && !planning && rootTab === "days" && activeDay ? (
           <DayScreen
             trip={trip}
             day={activeDay}
+            checks={checks}
+            bookKeys={bookKeys}
+            onEdit={() => {
+              setPlanning(true);
+              window.scrollTo({ top: 0 });
+            }}
             onDay={(id) => {
               setEntryAt(null);
               onDay(id);
@@ -1260,7 +1305,6 @@ function Book({
             }}
             onMap={() => onTab("map")}
             visits={visits}
-            onTrip={onTrip}
           />
         ) : null}
 
@@ -1283,18 +1327,7 @@ function Book({
           <section className="screen">
             {activeDay ? (
               <div className="food-day-block">
-                <div className="daystrip dayjump dayjump-sticky" aria-label="日期">
-                  {trip.days.map((item) => {
-                    const chip = dayChip(item, trip.cityNames);
-                    const on = item.id === activeDay.id;
-                    return (
-                      <button key={item.id} type="button" className={on ? "daychip on" : "daychip"} aria-current={on ? "date" : undefined} onClick={() => onDay(item.id)}>
-                        <b>{chip.num}</b>
-                        {chip.hint ? <small>{chip.hint}</small> : null}
-                      </button>
-                    );
-                  })}
-                </div>
+                <TripDayNav trip={trip} dayId={activeDay.id} onDay={onDay} />
                 <SecHead title={`${activeDay.label} · ${t("sec.eat")}`} en={t("sec.eatEn")} />
                 {activeDay.meals.length ? (
                   <div className="sheet plan">
@@ -1470,7 +1503,7 @@ function Book({
           />
         ) : null}
 
-        {trip.footer && !searching && !detailItem && topicAt === null && rootTab !== "map" ? <p className="foot">{trip.footer}</p> : null}
+        {trip.footer && !searching && !detailItem && topicAt === null && rootTab !== "map" && rootTab !== "overview" ? <p className="foot">{trip.footer}</p> : null}
         {!searching && !detailItem && topicAt === null && rootTab === "overview" && activeTab !== "costs" ? (
           <button className="btn save-trip" type="button" onClick={() => void downloadTrip(trip)}>
             <Download size={18} aria-hidden="true" />
@@ -2015,24 +2048,27 @@ function DayScreen({
   trip,
   day,
   visits,
+  checks,
+  bookKeys,
   onDay,
   onSpot,
   onMeal,
   onHotel,
   onMap,
-  onTrip,
+  onEdit,
 }: {
   trip: TripBook;
   day: TripDay;
   visits: Record<string, string>;
+  checks: Record<string, boolean>;
+  bookKeys: string[];
   onDay: (id: string) => void;
   onSpot: (index: number) => void;
   onMeal: (index: number) => void;
   onHotel: (index: number) => void;
   onMap: () => void;
-  onTrip: (next: TripBook) => void;
+  onEdit: () => void;
 }) {
-  const index = trip.days.findIndex((item) => item.id === day.id);
   const rationale = trip.rationales.find((item) => item.city && item.city === day.city);
   const todayKey = dayKey(day.label) || dayKey(day.title);
   const todayPoint = rationale?.points.find((point) => dayKey(point.label) === todayKey);
@@ -2040,15 +2076,84 @@ function DayScreen({
   const route = planItems(day);
   const schedule = daySchedule(day);
   const scheduleById = new Map(schedule.stops.map((stop) => [stop.entryId, stop]));
-  const dayFullTotal = schedule.dwellTotal + schedule.travelTotal;
   const headline = dayHeadline(day);
   const live = todayDay(trip)?.id === day.id;
   // While the trip is on, today's screen leads with 下一站 + the timeline;
   // the big cover photo drops below as a thumbnail.
   const hero = live ? undefined : day.images[0];
   const moreImages = live ? day.images : day.images.slice(1);
-  const chipRef = useRef<HTMLButtonElement>(null);
   const readRef = useRef<HTMLDivElement>(null);
+  const when = formatDayDate(dateOfDay(trip, day.id), getLocale()) || headline.when;
+  const objective = headline.objective;
+  const metaParts = dayMetaParts(day, getLocale());
+  const startLine = metaParts.start || (day.startTime ? `出發 ${day.startTime}` : "");
+  const walkLine = metaParts.walk;
+  const [leftAbove, setLeftAbove] = useState<string[]>([]);
+  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!live) {
+      setLeftAbove([]);
+      setVisibleIds([]);
+      return;
+    }
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+    const measure = () => {
+      const nodes = document.querySelectorAll<HTMLElement>("[data-stop-id]");
+      const visible: string[] = [];
+      const above: string[] = [];
+      const navBottom = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--city-nav-bottom")) || 0;
+      const dock = document.querySelector(".dock");
+      const topCut = navBottom || 130;
+      const bottomCut = dock?.getBoundingClientRect().top || window.innerHeight - 80;
+      for (const node of nodes) {
+        const id = node.dataset.stopId;
+        if (!id) continue;
+        const box = node.getBoundingClientRect();
+        const overlap = Math.min(box.bottom, bottomCut) - Math.max(box.top, topCut);
+        if (overlap >= 80) visible.push(id);
+        else if (box.bottom <= topCut || (box.top < topCut && overlap < 80)) above.push(id);
+      }
+      setVisibleIds((prev) => (same(prev, visible) ? prev : visible));
+      setLeftAbove((prev) => (same(prev, above) ? prev : above));
+    };
+    measure();
+    const frame = window.requestAnimationFrame(measure);
+    const timer = window.setTimeout(measure, 80);
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    const io = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(measure, { root: null, threshold: [0, 0.01, 1], rootMargin: "-130px 0px -80px 0px" })
+      : null;
+    document.querySelectorAll("[data-stop-id]").forEach((node) => io?.observe(node));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      io?.disconnect();
+    };
+  }, [live, day.id, visits, route.length]);
+  const nextLive = followNextStop(day, visits, leftAbove, { now: new Date(), useClock: live, schedule: schedule.stops });
+  const showNextBar = live && pinNextStop(visibleIds.includes(nextLive?.entryId || ""), Boolean(nextLive));
+  const stackRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = stackRef.current;
+    if (!el) return;
+    const sync = () => {
+      const bottom = Math.round(el.getBoundingClientRect().bottom);
+      document.documentElement.style.setProperty("--city-nav-bottom", `${bottom}px`);
+    };
+    sync();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", sync);
+    window.addEventListener("scroll", sync, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("scroll", sync);
+    };
+  }, [day.id, showNextBar, nextLive?.entryId]);
   // Unified-timeline days count check-ins over every timeline entry (sights +
   // meals + hotels); legacy days count sights only, as before.
   const seen = day.timeline.length
@@ -2063,127 +2168,67 @@ function DayScreen({
     : day.spots.filter((_, spotIndex) => visits[visitKey(day.id, spotIndex)]).length;
   const totalEntries = day.timeline.length || day.spots.length;
   useEffect(() => {
-    const strip = chipRef.current?.parentElement;
-    const chip = chipRef.current;
-    if (!strip || !chip) return;
-    strip.scrollTo({ left: chip.offsetLeft - strip.clientWidth / 2 + chip.clientWidth / 2, behavior: "smooth" });
-  }, [day.id]);
-  useEffect(() => {
     if (readRef.current) mountBookingChecks(readRef.current, trip.id, false);
   }, [day, trip.id]);
   return (
-    <section className="screen">
-      <div className="daystrip dayjump dayjump-sticky" aria-label="日期">
-        {trip.days.map((item) => {
-          const chip = dayChip(item, trip.cityNames);
-          const on = item.id === day.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              ref={on ? chipRef : undefined}
-              className={on ? "daychip on" : "daychip"}
-              aria-current={on ? "date" : undefined}
-              onClick={() => onDay(item.id)}
-            >
-              <b>{chip.num}</b>
-              {chip.hint ? <small>{chip.hint}</small> : null}
-            </button>
-          );
-        })}
-      </div>
+    <section className="screen day-read">
       <div className="day-pane page-turn" key={day.id}>
-      {live ? <NextStopCard trip={trip} day={day} visits={visits} onSpot={onSpot} onMeal={onMeal} onHotel={onHotel} /> : null}
-      {titleDayCountHint(trip.title, trip.subtitle, trip.days.length) ? (
-        <p className="soft-hint day-count-hint">{titleDayCountHint(trip.title, trip.subtitle, trip.days.length)}</p>
-      ) : null}
+      <header className="day-read-head">
+        <p className="day-when">{when}</p>
+        <h1>{objective}</h1>
+        {startLine || walkLine ? (
+          <p className="day-meta">
+            {startLine ? <span className="day-start">{startLine}</span> : null}
+            {walkLine ? <span className="day-walk">{walkLine}</span> : null}
+          </p>
+        ) : null}
+      </header>
+      <div className="day-tools">
+        <button className="btn" type="button" onClick={onEdit}>{t("read.editDay")}</button>
+        <button className="btn ghost" type="button" onClick={onMap}>地圖</button>
+      </div>
+      </div>
+      <div className="day-sticky-stack" ref={stackRef}>
+        <TripDayNav trip={trip} dayId={day.id} onDay={onDay} />
+        {showNextBar ? (
+          <NextStopCard
+            slim
+            pinned
+            trip={trip}
+            day={day}
+            visits={visits}
+            followed={nextLive}
+            onSpot={onSpot}
+            onMeal={onMeal}
+            onHotel={onHotel}
+          />
+        ) : null}
+      </div>
+      <div className="day-pane" key={`body-${day.id}`}>
       {hero ? (
         <figure className="refimg cover">
           <a href={hero.href || hero.src} target="_blank" rel="noopener">
-            <img src={hero.src} alt={hero.caption || headline.objective} loading="lazy" />
+            <img src={hero.src} alt={hero.caption || objective} loading="lazy" />
           </a>
           {hero.caption ? <div className="attr">{cleanCredit(hero.caption)}</div> : null}
-          <figcaption>
-            <p className="eyebrow">
-              第 {index + 1} / {trip.days.length} 日
-              {day.city ? ` · ${cityLabel(day.city, trip.cityNames)}` : ""}
-            </p>
-            <p className="day-when">{headline.when}</p>
-            <h1>{headline.objective}</h1>
-          </figcaption>
         </figure>
-      ) : (
-        <div className="day-chapter">
-          <p className="eyebrow">
-            第 {index + 1} / {trip.days.length} 日
-            {day.city ? ` · ${cityLabel(day.city, trip.cityNames)}` : ""}
-          </p>
-          <p className="day-when">{headline.when}</p>
-          <h1 className="screen-title day-objective">{headline.objective}</h1>
-        </div>
-      )}
+      ) : null}
       {moreImages.length && !live ? (
         <div className="dayimgs thumbs">
           {moreImages.map((image) => (
             <figure className="refimg" key={image.src}>
               <a href={image.href || image.src} target="_blank" rel="noopener">
-                <img src={image.src} alt={image.caption || headline.objective} loading="lazy" />
+                <img src={image.src} alt={image.caption || objective} loading="lazy" />
               </a>
             </figure>
           ))}
         </div>
       ) : null}
-      {live ? null : <DayFacts day={day} />}
       <div ref={readRef}>
-        {day.leadHtml ? (
-          leadLong(day.leadHtml) ? (
-            <details className="fold day-brief">
-              <summary className="fold-bar">
-                <strong>今日注意</strong>
-                <span />
-              </summary>
-              <div className="reading">
-                <Html html={day.leadHtml} />
-              </div>
-            </details>
-          ) : (
-            <div className="reading day-brief">
-              <Html html={day.leadHtml} />
-            </div>
-          )
-        ) : null}
+        <DayNotice callouts={day.callouts}>{day.leadHtml ? <Html html={day.leadHtml} /> : null}</DayNotice>
       </div>
       {day.spots.length || day.rides.length || day.timeline.length ? (
         <>
-          <SecHead
-            title={t("sec.today")}
-            en={t("sec.todayEn")}
-            aside={
-              <span className="label-actions">
-                <button className="map-jump" type="button" onClick={onMap}>
-                  地圖
-                </button>
-                <span className="muted">已去 {seen}／{totalEntries}</span>
-              </span>
-            }
-          />
-          {day.startTime || schedule.travelTotal || (schedule.dwellTotal && schedule.travelTotal) ? (
-            <p className="tiny day-schedule-sum">
-              {day.startTime ? <>出發 {day.startTime}</> : null}
-              {schedule.travelTotal ? (
-                <>
-                  {day.startTime ? " · " : ""}
-                  交通約 {formatDwell(schedule.travelTotal)}
-                </>
-              ) : null}
-              {schedule.dwellTotal && schedule.travelTotal ? (
-                <>
-                  {" "}
-                  · 全日約 {formatDwell(dayFullTotal)}
-                </>
-              ) : null}
-            </p>
-          ) : null}
           {totalEntries ? (
             <div className="meter" aria-hidden="true">
               <span style={{ width: `${Math.round((seen / totalEntries) * 100)}%` }} />
@@ -2192,7 +2237,9 @@ function DayScreen({
           <div className="timeline">
             {route.map((item) => {
               if (item.kind === "ride")
-                return (
+                return isTransferRide(item.ride) ? (
+                  <TransferStep key={`${item.ride.from}-${item.ride.to}-${item.ride.detail}-${item.ride.at || ""}`} ride={item.ride} />
+                ) : (
                   <RideCard
                     key={`${item.ride.from}-${item.ride.to}-${item.ride.detail}`}
                     trip={trip}
@@ -2227,9 +2274,10 @@ function DayScreen({
                 const mealIndex = item.index;
                 const mealItem = day.meals[mealIndex];
                 const at = visits[mealVisitKey(day.id, mealIndex)] || "";
-                const clock = stopClockLabel(scheduleById.get(mealItem.id));
+                const clock = displayStopTime(mealItem.at, scheduleById.get(mealItem.id));
+                const isNext = Boolean(live && nextLive && nextLive.entryId === mealItem.id);
                 return (
-                  <article className={at ? "stop meal done" : "stop meal"} key={`meal-${mealItem.id}`}>
+                  <article className={at ? "stop meal done" : "stop meal"} key={`meal-${mealItem.id}`} data-stop-id={mealItem.id} data-next-stop={isNext ? "true" : undefined}>
                     <span className="stop-num">{item.num}</span>
                     <div className="stop-card" onClick={() => onMeal(mealIndex)} {...cardKeys(() => onMeal(mealIndex))}>
                       {mealItem.image ? (
@@ -2238,19 +2286,20 @@ function DayScreen({
                         <span className="stop-thumb empty" aria-hidden="true">🍽️</span>
                       )}
                       <span className="stop-copy">
-                        <strong>
-                          {mealItem.name}
-                          {mealItem.badge ? <em>{mealItem.badge}</em> : null}
-                        </strong>
+                        <StopTitle name={mealItem.name} badge={mealItem.badge} chip={<BookChip status={cardBookingStatus(mealItem, bookKeys, checks)} />} />
                         <small className="kind-chip">🍽️ 用餐{mealItem.slot ? ` · ${mealItem.slot}` : ""}</small>
-                        {clock ? <span className="plan-clock">{clock}</span> : null}
-                        {mealItem.hours ? <small className="stop-hours">{mealItem.hours}</small> : null}
+                        {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
+                        {mealItem.hours ? <small className="stop-hours"><KeepTerms text={mealItem.hours} /></small> : null}
                         {mealItem.address || mealItem.price ? (
                           <small className="stop-addr">{[mealItem.address, mealItem.price].filter(Boolean).join(" · ")}</small>
                         ) : null}
                         {at ? <span className="pill-hint">{visitClock(at)} 已去</span> : null}
+                        <CalloutList callouts={entryCallouts(mealItem)} />
                         <SpotMoney trip={trip} day={day} itemRef={mealItem.id} label={mealItem.name} price={mealItem.price} compact blank category="meal" slot={mealItem.slot} hours={mealItem.hours} />
                       </span>
+                      {isNext ? (
+                        <NextStopActions trip={trip} day={day} next={nextLive!} onOpen={() => onMeal(mealIndex)} />
+                      ) : (
                       <button
                         className={at ? "stamp on" : "stamp"}
                         type="button"
@@ -2262,6 +2311,7 @@ function DayScreen({
                       >
                         {at ? "已去" : "打卡"}
                       </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -2270,9 +2320,10 @@ function DayScreen({
                 const hotelIndex = item.index;
                 const hotelItem = day.hotels[hotelIndex];
                 const at = visits[hotelVisitKey(day.id, hotelIndex)] || "";
-                const clock = stopClockLabel(scheduleById.get(hotelItem.id));
+                const clock = displayStopTime(hotelItem.at, scheduleById.get(hotelItem.id));
+                const isNext = Boolean(live && nextLive && nextLive.entryId === hotelItem.id);
                 return (
-                  <article className={at ? "stop hotel done" : "stop hotel"} key={`hotel-${hotelItem.id}`}>
+                  <article className={at ? "stop hotel done" : "stop hotel"} key={`hotel-${hotelItem.id}`} data-stop-id={hotelItem.id} data-next-stop={isNext ? "true" : undefined}>
                     <span className="stop-num">{item.num}</span>
                     <div className="stop-card" onClick={() => onHotel(hotelIndex)} {...cardKeys(() => onHotel(hotelIndex))}>
                       {hotelItem.image ? (
@@ -2281,18 +2332,19 @@ function DayScreen({
                         <span className="stop-thumb empty" aria-hidden="true">🛏️</span>
                       )}
                       <span className="stop-copy">
-                        <strong>
-                          {hotelItem.name}
-                          {hotelItem.badge ? <em>{hotelItem.badge}</em> : null}
-                        </strong>
+                        <StopTitle name={hotelItem.name} badge={hotelItem.badge} chip={<BookChip status={cardBookingStatus(hotelItem, bookKeys, checks)} />} />
                         <small className="kind-chip">🛏️ 住宿</small>
-                        {clock ? <span className="plan-clock">{clock}</span> : null}
-                        {hotelItem.hours ? <small className="stop-hours">{hotelItem.hours}</small> : null}
+                        {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
+                        {hotelItem.hours ? <small className="stop-hours"><KeepTerms text={hotelItem.hours} /></small> : null}
                         {hotelItem.address || hotelItem.price ? (
                           <small className="stop-addr">{[hotelItem.address, hotelItem.price].filter(Boolean).join(" · ")}</small>
                         ) : null}
                         {at ? <span className="pill-hint">{visitClock(at)} 已去</span> : null}
+                        <CalloutList callouts={entryCallouts(hotelItem)} />
                       </span>
+                      {isNext ? (
+                        <NextStopActions trip={trip} day={day} next={nextLive!} onOpen={() => onHotel(hotelIndex)} />
+                      ) : (
                       <button
                         className={at ? "stamp on" : "stamp"}
                         type="button"
@@ -2304,6 +2356,7 @@ function DayScreen({
                       >
                         {at ? "已去" : "打卡"}
                       </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -2311,9 +2364,10 @@ function DayScreen({
               const spotIndex = item.index;
               const spotItem = day.spots[spotIndex];
               const at = visits[visitKey(day.id, spotIndex)] || "";
-              const clock = stopClockLabel(scheduleById.get(spotItem.id));
+              const clock = displayStopTime(spotItem.at, scheduleById.get(spotItem.id));
+              const isNext = Boolean(live && nextLive && nextLive.entryId === spotItem.id);
               return (
-                <article className={at ? "stop done" : "stop"} key={`${spotItem.name}-${spotIndex}`}>
+                <article className={at ? "stop done" : "stop"} key={`${spotItem.name}-${spotIndex}`} data-stop-id={spotItem.id} data-next-stop={isNext ? "true" : undefined}>
                   <span className="stop-num">{item.num}</span>
                   <div className="stop-card" onClick={() => onSpot(spotIndex)} {...cardKeys(() => onSpot(spotIndex))}>
                     {spotItem.image ? (
@@ -2322,19 +2376,20 @@ function DayScreen({
                       <span className="stop-thumb empty" aria-hidden="true">📷</span>
                     )}
                     <span className="stop-copy">
-                      <strong>
-                        {spotItem.name}
-                        {spotItem.badge ? <em>{spotItem.badge}</em> : null}
-                      </strong>
+                      <StopTitle name={spotItem.name} badge={spotItem.badge} chip={<BookChip status={cardBookingStatus(spotItem, bookKeys, checks)} />} />
                       <small className="kind-chip">📷 景點</small>
-                      {clock ? <span className="plan-clock">{clock}</span> : null}
-                      {spotItem.hours ? <small className="stop-hours">{spotItem.hours}</small> : null}
+                      {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
+                      {spotItem.hours ? <small className="stop-hours"><KeepTerms text={spotItem.hours} /></small> : null}
                       {spotItem.address || spotItem.price ? (
                         <small className="stop-addr">{[spotItem.address, spotItem.price].filter(Boolean).join(" · ")}</small>
                       ) : null}
                       {at ? <span className="pill-hint">{visitClock(at)} 已去</span> : null}
+                      <CalloutList callouts={entryCallouts(spotItem)} />
                       <SpotMoney trip={trip} day={day} itemRef={spotItem.id} label={spotItem.name} price={spotItem.price} compact blank category="sight" hours={spotItem.hours} />
                     </span>
+                    {isNext ? (
+                      <NextStopActions trip={trip} day={day} next={nextLive!} onOpen={() => onSpot(spotIndex)} />
+                    ) : (
                     <button
                       className={at ? "stamp on" : "stamp"}
                       type="button"
@@ -2346,6 +2401,7 @@ function DayScreen({
                     >
                       {at ? "已去" : "打卡"}
                     </button>
+                    )}
                   </div>
                 </article>
               );
@@ -2381,8 +2437,7 @@ function DayScreen({
           <Html html={day.noteHtml} />
         </div>
       ) : null}
-      <DayPlanner key={`plan-${day.id}`} trip={trip} day={day} onTrip={onTrip} />
-      <ExtraStops tripId={trip.id} dayId={day.id} />
+      <ExtraStops tripId={trip.id} dayId={day.id} canAdd={false} />
       {rationale ? (
         <section className="why">
           <SecHead title={t("sec.why")} en={t("sec.whyEn")} />
@@ -2674,7 +2729,7 @@ function RideCard({
     .replace(/\s+/g, " ")
     .replace(/^[·,，、\s]+|[·,，、\s]+$/g, "")
     .trim();
-  const duration = travelMin ? `約 ${travelMin} 分` : "";
+  const duration = travelMin ? formatLegDuration(travelMin, { at: ride.at, locale: getLocale() }) : "";
   const line = [duration || ride.detail, detailExtra && duration ? detailExtra : "", ride.price].filter(Boolean).join(" · ");
   const [open, setOpen] = useState(false);
   const hasLinkedStop = Boolean(ride.entry || ride.spot);
@@ -2752,10 +2807,60 @@ function entryOf(day: TripDay, entry: DayEntry): TripSpot | undefined {
   return day.hotels[entry.index];
 }
 
+
+function StopTitle({ name, badge, chip }: { name: string; badge?: string; chip?: ReactNode }) {
+  const lines = spotTitleLines(name);
+  return (
+    <strong className={lines.length > 1 ? "stop-title stacked" : "stop-title"}>
+      {lines.map((line) => (
+        <span className="stop-title-line" key={line}>
+          <KeepTerms text={line} />
+        </span>
+      ))}
+      {badge && !/已訂|未訂/.test(badge) ? <em>{badge}</em> : null}
+      {chip}
+    </strong>
+  );
+}
+
+function NextStopActions({
+  trip,
+  day,
+  next,
+  onOpen,
+}: {
+  trip: TripBook;
+  day: TripDay;
+  next: NonNullable<ReturnType<typeof nextStop>["next"]>;
+  onOpen: () => void;
+}) {
+  const item = entryOf(day, next.entry);
+  const go = item ? mapLink(item) : "";
+  return (
+    <div className="next-actions on-card" onClick={(event) => event.stopPropagation()}>
+      {go ? (
+        <a className="btn primary" href={go} target="_blank" rel="noopener">
+          <Navigation size={16} aria-hidden="true" />
+          {t("next.go")}
+        </a>
+      ) : null}
+      <button className="btn" type="button" onClick={() => toggleVisit(trip.id, next.key, "")}>
+        {t("next.checkIn")}
+      </button>
+      <button className="btn ghost" type="button" onClick={onOpen}>
+        {t("next.open")}
+      </button>
+    </div>
+  );
+}
+
 function NextStopCard({
   trip,
   day,
   visits,
+  slim,
+  pinned,
+  followed,
   onSpot,
   onMeal,
   onHotel,
@@ -2763,15 +2868,20 @@ function NextStopCard({
   trip: TripBook;
   day: TripDay;
   visits: Record<string, string>;
+  slim?: boolean;
+  pinned?: boolean;
+  followed?: FollowedStop | null;
   onSpot: (index: number) => void;
   onMeal: (index: number) => void;
   onHotel: (index: number) => void;
 }) {
-  const { next, total } = nextStop(day, visits);
+  const fallback = nextStop(day, visits);
+  const next = followed || fallback.next;
+  const total = followed?.total ?? fallback.total;
   if (!total) return null;
   if (!next) {
     return (
-      <section key="done" className="next-stop done motion-in" aria-label={t("next.title")}>
+      <section key="done" className={["next-stop", slim ? "slim" : "", pinned ? "pinned" : "", "done", pinned ? "" : "motion-in"].filter(Boolean).join(" ")} aria-label={t("next.title")}>
         <p className="next-kicker">{t("next.title")}</p>
         <p className="next-done">✓ {t("next.allDone", { total })}</p>
       </section>
@@ -2783,16 +2893,20 @@ function NextStopCard({
   const go = mapLink(item);
   const kind = t(next.entry.kind === "meal" ? "kind.meal" : next.entry.kind === "hotel" ? "kind.hotel" : "kind.spot");
   const ride = next.ride ? [next.ride.mode, next.ride.detail].filter(Boolean).join(" · ") : "";
+  const jump = () => {
+    const card = document.querySelector<HTMLElement>("[data-next-stop='true']");
+    card?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   return (
-    <section key={next.key || next.num} className="next-stop motion-in" aria-label={t("next.title")}>
+    <section key={next.key || next.num} className={["next-stop", slim ? "slim" : "", pinned ? "pinned" : "", pinned ? "" : "motion-in"].filter(Boolean).join(" ")} aria-label={t("next.title")}>
       <p className="next-kicker">
         {t("next.title")}
         <span>{t("next.progress", { done: next.done, total: next.total })}</span>
       </p>
-      <button className="next-main" type="button" onClick={open}>
+      <button className="next-main" type="button" onClick={pinned ? jump : open}>
         <span className="stop-num">{next.num}</span>
         <span className="next-copy">
-          <strong>{item.name}</strong>
+          <strong>{shortStopName(item.name)}</strong>
           <small>{[kind, item.hours].filter(Boolean).join(" · ")}</small>
           {ride ? <small className="next-ride">{t("next.via")}：{ride}</small> : null}
         </span>
@@ -2896,7 +3010,7 @@ function DayFacts({ day }: { day: TripDay }) {
   return (
     <>
       <div className="dayfacts">
-        {km ? <span className="dayfact">步行 {km} km</span> : null}
+        {km ? <span className="dayfact">今日步行約 {km} km</span> : null}
         {load ? <span className="dayfact">負荷 {load}</span> : null}
         {sun ? <span className="dayfact">🌅 {sun.replace(/（[^）]*）/g, "")}</span> : null}
         {!km && !load && text ? <span className="dayfact">{text.replace(/^🚶\s*/, "")}</span> : null}
@@ -3058,40 +3172,13 @@ function CheckIn({ at, onToggle }: { at: string; onToggle: () => void }) {
 function Transport({ trip, dayId, onDay }: { trip: TripBook; dayId: string; onDay: (id: string) => void }) {
   const days = trip.days.filter((day) => day.rides.length);
   const day = trip.days.find((item) => item.id === dayId) || days[0];
-  const chipRef = useRef<HTMLButtonElement>(null);
   const covered = new Set(days.map((item) => item.label.replace(/\s+/g, "").slice(0, 6)));
   const leftoverAll = trip.transport.blocks.filter((block) => !covered.has(block.heading.replace(/\s+/g, "").slice(0, 6)) && !days.some((item) => block.heading.replace(/\s+/g, "").includes(item.label.replace(/\s+/g, "").slice(0, 6))));
   // Show unmatched legacy blocks once on the first transport day only — not under every day chip.
   const leftover = day && days[0] && day.id === days[0].id ? leftoverAll : [];
-  useEffect(() => {
-    const strip = chipRef.current?.parentElement;
-    const chip = chipRef.current;
-    if (!strip || !chip) return;
-    strip.scrollTo({ left: chip.offsetLeft - strip.clientWidth / 2 + chip.clientWidth / 2 });
-  }, [day?.id]);
   return (
     <section className="screen">
-      {days.length ? (
-        <div className="daystrip dayjump dayjump-sticky">
-          {days.map((item) => {
-            const chip = dayChip(item, trip.cityNames);
-            const on = item.id === day?.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                ref={on ? chipRef : undefined}
-                className={on ? "daychip on" : "daychip"}
-                aria-current={on ? "date" : undefined}
-                onClick={() => onDay(item.id)}
-              >
-                <b>{chip.num}</b>
-                {chip.hint ? <small>{chip.hint}</small> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {trip.days.length ? <TripDayNav trip={trip} dayId={day?.id || dayId} onDay={onDay} /> : null}
       {trip.transport.introHtml ? <div className="note" dangerouslySetInnerHTML={{ __html: trip.transport.introHtml }} /> : null}
       {day ? (
         <article id={`leg-${day.id}`}>
@@ -3511,7 +3598,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
                         <em className={`plan-kind ${entry.kind}`}>{PLAN_KIND_LABEL[entry.kind] || entry.kind}</em>
                         <strong>{entry.name}</strong>
                       </span>
-                      {clock ? <span className="plan-clock">{clock}</span> : null}
+                      {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
                       {entry.address ? <span className="pill-hint">{entry.address}</span> : null}
                     </span>
                     <DwellField
@@ -3829,7 +3916,7 @@ function DwellField({ value, name, onSave }: { value: number; name: string; onSa
   );
 }
 
-function ExtraStops({ tripId, dayId }: { tripId: string; dayId: string }) {
+function ExtraStops({ tripId, dayId, canAdd = true }: { tripId: string; dayId: string; canAdd?: boolean }) {
   const [rows, setRows] = useState<ExtraStop[]>([]);
   const [fixing, setFixing] = useState(false);
   const [error, setError] = useState("");
@@ -3944,11 +4031,11 @@ function ExtraStops({ tripId, dayId }: { tripId: string; dayId: string }) {
             </button>
           </div>
         </form>
-      ) : (
+      ) : canAdd ? (
         <button className="btn here-go" type="button" disabled={fixing} onClick={locate}>
           {fixing ? "正在問定位…" : "打卡新地方"}
         </button>
-      )}
+      ) : null}
       {error ? <p className="status error">{error}</p> : null}
     </div>
   );

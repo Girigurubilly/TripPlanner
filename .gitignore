@@ -10,3 +10,7 @@ attachments
 *.log
 dist
 .output
+
+# Personal itinerary / QA fixture — do not publish
+fixtures/
+exports/
