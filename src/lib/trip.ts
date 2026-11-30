@@ -2426,6 +2426,59 @@ export function setEntryDwell(trip: TripBook, dayId: string, entryId: string, dw
   }));
 }
 
+/** A sight, meal, hotel (by id) or a ride (by index in day.rides). */
+export type BookingTarget = { entryId: string } | { rideIndex: number };
+
+/** Set booked/needed on a place, meal, stay, or ride. Creates the field if omitted. */
+export function setBookingStatus(
+  trip: TripBook,
+  dayId: string,
+  target: BookingTarget,
+  status: BookingStatus,
+): TripBook {
+  let changed = false;
+  const next = mapDay(trip, dayId, (day) => {
+    if ("rideIndex" in target) {
+      const ride = day.rides[target.rideIndex];
+      if (!ride || ride.bookingStatus === status) return day;
+      changed = true;
+      return {
+        ...day,
+        rides: day.rides.map((item, index) => (index === target.rideIndex ? { ...item, bookingStatus: status } : item)),
+      };
+    }
+    const apply = <T extends TripSpot | TripMeal>(entry: T): T => {
+      if (entry.id !== target.entryId) return entry;
+      if (entry.bookingStatus === status) return entry;
+      return { ...entry, bookingStatus: status };
+    };
+    const hit =
+      day.spots.find((item) => item.id === target.entryId) ||
+      day.meals.find((item) => item.id === target.entryId) ||
+      day.hotels.find((item) => item.id === target.entryId);
+    if (!hit || hit.bookingStatus === status) return day;
+    changed = true;
+    return {
+      ...day,
+      spots: day.spots.map(apply),
+      meals: day.meals.map(apply),
+      hotels: day.hotels.map(apply),
+    };
+  });
+  return changed ? next : trip;
+}
+
+/** Flip booked ↔ needed. No-op when the item has no status to show a chip for. */
+export function toggleBookingStatus(
+  trip: TripBook,
+  dayId: string,
+  target: BookingTarget,
+  current?: BookingStatus,
+): TripBook {
+  if (current !== "booked" && current !== "needed") return trip;
+  return setBookingStatus(trip, dayId, target, current === "booked" ? "needed" : "booked");
+}
+
 /** Where an entry lives on a day (array + index), or null. */
 export function findDayEntry(day: TripDay, entryId: string): DayEntry | null {
   const spot = day.spots.findIndex((item) => item.id === entryId);

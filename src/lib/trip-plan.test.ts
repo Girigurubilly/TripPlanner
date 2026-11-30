@@ -14,6 +14,8 @@ import {
   mapLink,
   minutesFromDetail,
   moveDayEntry,
+  setBookingStatus,
+  toggleBookingStatus,
   normalizeStartTime,
   parseTripBook,
   planEntries,
@@ -30,6 +32,7 @@ import {
   type TripBook,
 } from "./trip.ts";
 import { planningPackPrompt } from "./ai-prompt.ts";
+import { bookingStatusOf, bookingTally } from "./trip-read.ts";
 
 function legacy(): TripBook {
   return parseTripBook({
@@ -321,5 +324,87 @@ describe("leg travel + clock schedule", () => {
     assert.match(url, /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&origin=/);
     assert.match(url, /destination=/);
     assert.equal(directionsUrl("", "x"), "");
+  });
+});
+
+
+describe("setBookingStatus", () => {
+  it("writes booked/needed onto entries and rides, and survives a JSON round-trip", () => {
+    let trip = parseTripBook({
+      schemaVersion: 1,
+      id: "book-status",
+      title: "測試",
+      days: [
+        {
+          id: "d1",
+          city: "milan",
+          label: "18 Dec",
+          title: "抵達",
+          spots: [{ id: "s1", name: "Brera", bookingStatus: "needed" }, { id: "s2", name: "散步", html: "<p>隨意行</p>" }],
+          meals: [{ id: "m1", name: "B-Roof", place: "B-Roof", bookingStatus: "needed" }],
+          hotels: [{ id: "h1", name: "Hotel Cavour", bookingStatus: "booked" }],
+          rides: [{ from: "HKG", to: "MXP", mode: "飛機", detail: "CX233", bookingStatus: "needed" }],
+          timeline: ["s1", "m1", "s2", "h1"],
+        },
+      ],
+    });
+    const first = bookingTally(trip);
+    assert.deepEqual(first.needed.map((item) => item.name).sort(), ["B-Roof", "Brera", "飛機 HKG→MXP"]);
+    assert.equal(first.needed.find((item) => item.name === "Brera")?.entryId, "s1");
+    assert.equal(first.needed.find((item) => item.kind === "ride")?.rideIndex, 0);
+
+    trip = setBookingStatus(trip, "d1", { entryId: "s1" }, "booked");
+    assert.equal(trip.days[0].spots[0].bookingStatus, "booked");
+    assert.equal(trip.days[0].spots[1].bookingStatus, undefined);
+    trip = toggleBookingStatus(trip, "d1", { entryId: "m1" }, "needed");
+    assert.equal(trip.days[0].meals[0].bookingStatus, "booked");
+    trip = setBookingStatus(trip, "d1", { rideIndex: 0 }, "booked");
+    assert.equal(trip.days[0].rides[0].bookingStatus, "booked");
+    trip = toggleBookingStatus(trip, "d1", { entryId: "h1" }, "booked");
+    assert.equal(trip.days[0].hotels[0].bookingStatus, "needed");
+
+    const tally = bookingTally(trip);
+    assert.deepEqual(tally.needed.map((item) => item.name), ["Hotel Cavour"]);
+    assert.equal(tally.done, 3);
+    // A leftover HTML checkbox must not flip an explicit trip field.
+    const ignored = bookingTally(trip, { "Hotel Cavour": true, Brera: false });
+    assert.deepEqual(ignored.needed.map((item) => item.name), ["Hotel Cavour"]);
+    assert.equal(ignored.done, 3);
+
+    const again = parseTripBook(JSON.parse(JSON.stringify(trip)));
+    assert.equal(again.days[0].spots[0].bookingStatus, "booked");
+    assert.equal(again.days[0].meals[0].bookingStatus, "booked");
+    assert.equal(again.days[0].rides[0].bookingStatus, "booked");
+    assert.equal(again.days[0].hotels[0].bookingStatus, "needed");
+    assert.equal(again.days[0].spots[1].bookingStatus, undefined);
+
+    assert.equal(setBookingStatus(trip, "d1", { entryId: "missing" }, "booked"), trip);
+    assert.equal(toggleBookingStatus(trip, "d1", { entryId: "s2" }), trip);
+  });
+
+  it("overrides 未訂 inferred from text when the field is set", () => {
+    let trip = parseTripBook({
+      schemaVersion: 1,
+      id: "infer",
+      title: "測試",
+      days: [
+        {
+          id: "d1",
+          city: "florence",
+          label: "21 Dec",
+          title: "Uffizi",
+          spots: [{ id: "s1", name: "Uffizi", badge: "未訂" }],
+          timeline: ["s1"],
+        },
+      ],
+    });
+    assert.equal(bookingStatusOf(trip.days[0].spots[0]), "needed");
+    assert.equal(trip.days[0].spots[0].bookingStatus, undefined);
+    trip = setBookingStatus(trip, "d1", { entryId: "s1" }, "booked");
+    assert.equal(trip.days[0].spots[0].bookingStatus, "booked");
+    assert.equal(bookingStatusOf(trip.days[0].spots[0]), "booked");
+    assert.equal(bookingTally(trip).needed.length, 0);
+    const again = parseTripBook(JSON.parse(JSON.stringify(trip)));
+    assert.equal(bookingStatusOf(again.days[0].spots[0]), "booked");
   });
 });

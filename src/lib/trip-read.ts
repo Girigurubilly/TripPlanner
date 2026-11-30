@@ -171,6 +171,10 @@ export type ToBookItem = {
   name: string;
   kind: "spot" | "meal" | "hotel" | "ride";
   price?: string;
+  /** Present for a sight, meal, or hotel so the UI can update bookingStatus. */
+  entryId?: string;
+  /** Index in day.rides when kind is "ride". */
+  rideIndex?: number;
 };
 
 export function bookingDisplayName(name: string): string {
@@ -517,11 +521,11 @@ export type BookingTally = {
 export function bookingTally(trip: TripBook, checks: Record<string, boolean> = {}): BookingTally {
   const map = new Map<
     string,
-    { key: string; name: string; status: BookingStatus; dayId: string; dayLabel: string; kind: ToBookItem["kind"]; price?: string }
+    { key: string; name: string; status: BookingStatus; dayId: string; dayLabel: string; kind: ToBookItem["kind"]; price?: string; entryId?: string; rideIndex?: number }
   >();
   const put = (
     key: string,
-    item: { name: string; status: BookingStatus; dayId: string; dayLabel: string; kind: ToBookItem["kind"]; price?: string },
+    item: { name: string; status: BookingStatus; dayId: string; dayLabel: string; kind: ToBookItem["kind"]; price?: string; entryId?: string; rideIndex?: number },
   ) => {
     const prev = map.get(key);
     if (!prev) {
@@ -530,10 +534,18 @@ export function bookingTally(trip: TripBook, checks: Record<string, boolean> = {
     }
     if (item.status === "booked") prev.status = "booked";
     if (!prev.price && item.price) prev.price = item.price;
+    if (prev.entryId == null && item.entryId) prev.entryId = item.entryId;
+    if (prev.rideIndex == null && item.rideIndex != null) prev.rideIndex = item.rideIndex;
   };
 
   for (const day of trip.days) {
-    const add = (name: string, kind: ToBookItem["kind"], item: Bookable & { price?: string }, detail = "") => {
+    const add = (
+      name: string,
+      kind: ToBookItem["kind"],
+      item: Bookable & { price?: string; id?: string },
+      detail = "",
+      extra: { entryId?: string; rideIndex?: number } = {},
+    ) => {
       const status = bookingStatusOf({ ...item, name });
       if (!status) return;
       put(bookingItemKey(name, `${detail} ${item.badge || ""} ${item.html || ""}`), {
@@ -543,14 +555,16 @@ export function bookingTally(trip: TripBook, checks: Record<string, boolean> = {
         dayLabel: day.label,
         kind,
         price: item.price,
+        entryId: extra.entryId ?? item.id,
+        rideIndex: extra.rideIndex,
       });
     };
     for (const spot of day.spots) add(spot.name, "spot", spot);
     for (const meal of day.meals) add(meal.name || meal.place, "meal", meal);
     for (const hotel of day.hotels) add(hotel.name, "hotel", hotel);
-    for (const ride of day.rides) {
-      add(`${ride.mode} ${ride.from}→${ride.to}`.trim(), "ride", { name: ride.to, detail: `${ride.detail} ${ride.note}`, bookingStatus: ride.bookingStatus, price: ride.price }, `${ride.detail} ${ride.note}`);
-    }
+    day.rides.forEach((ride, rideIndex) => {
+      add(`${ride.mode} ${ride.from}→${ride.to}`.trim(), "ride", { name: ride.to, detail: `${ride.detail} ${ride.note}`, bookingStatus: ride.bookingStatus, price: ride.price }, `${ride.detail} ${ride.note}`, { rideIndex });
+    });
   }
 
   for (const row of overviewBookingRows(trip.overviewHtml || "")) {
@@ -563,15 +577,17 @@ export function bookingTally(trip: TripBook, checks: Record<string, boolean> = {
     });
   }
 
+  // Legacy HTML checkboxes may still mark overview-table rows. They must not
+  // override a structured item whose bookingStatus now lives on the trip itself.
   for (const [raw, on] of Object.entries(checks)) {
     const key = bookingItemKey(raw, raw);
     const prev = map.get(key) || [...map.values()].find((item) => raw.includes(item.name) || item.name.includes(raw.slice(0, 8)));
-    if (prev) prev.status = on ? "booked" : "needed";
+    if (prev && prev.entryId == null && prev.rideIndex == null) prev.status = on ? "booked" : "needed";
   }
 
   const booked = [...map.values()].filter((item) => item.status === "booked").map((item) => ({ key: item.key, name: item.name }));
   const needed = [...map.values()]
     .filter((item) => item.status === "needed")
-    .map((item) => ({ dayId: item.dayId, dayLabel: item.dayLabel, name: item.name, kind: item.kind, price: item.price }));
+    .map((item) => ({ dayId: item.dayId, dayLabel: item.dayLabel, name: item.name, kind: item.kind, price: item.price, entryId: item.entryId, rideIndex: item.rideIndex }));
   return { done: booked.length, total: booked.length + needed.length, booked, needed };
 }

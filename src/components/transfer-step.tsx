@@ -13,7 +13,7 @@ function ModeIcon({ mode }: { mode: string }) {
   return <Navigation size={18} aria-hidden="true" />;
 }
 
-export function TransferStep({ ride }: { ride: Ride }) {
+export function TransferStep({ ride, onToggleBooking }: { ride: Ride; onToggleBooking?: () => void }) {
   const status = bookingStatusOf({ name: `${ride.from} ${ride.to}`, detail: `${ride.detail} ${ride.note}`, bookingStatus: ride.bookingStatus });
   const mins = ride.travelMin;
   const buffer = ride.bufferMin;
@@ -28,7 +28,7 @@ export function TransferStep({ ride }: { ride: Ride }) {
           <strong className="transfer-route">
             {ride.mode} {ride.from} → {ride.to}
           </strong>
-          <BookChip status={status} />
+          <BookChip status={status} onToggle={status && onToggleBooking ? onToggleBooking : undefined} />
         </header>
         {mins ? <p className="transfer-meta">{formatLegDuration(mins, { at: ride.at, locale: getLocale() })}</p> : null}
         {buffer ? <p className="transfer-buffer">{t("read.buffer", { mins: buffer })}</p> : null}

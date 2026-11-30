@@ -93,6 +93,7 @@ import {
   setDayStartTime,
   setEntryDwell,
   setLegTravel,
+  toggleBookingStatus,
   shiftVisitsOnRemove,
   stopClockLabel,
   writeTripVisits,
@@ -1176,6 +1177,15 @@ function Book({
             {entryMeal ? <p className="spot-badge-row"><span className="badge meal">🍽️ 用餐{entryMeal.slot ? ` · ${entryMeal.slot}` : ""}</span></p> : null}
             {entryHotel ? <p className="spot-badge-row"><span className="badge hotel">🛏️ 住宿</span></p> : null}
             {detailItem.badge ? <p className="spot-badge-row"><span className={`badge ${detailItem.tone}`}>{detailItem.badge}</span></p> : null}
+            {(() => {
+              const status = cardBookingStatus(detailItem, bookKeys, checks);
+              if (!status || !activeDay) return null;
+              return (
+                <p className="spot-badge-row">
+                  <BookChip status={status} onToggle={() => onTrip(toggleBookingStatus(trip, activeDay.id, { entryId: detailItem.id }, status))} />
+                </p>
+              );
+            })()}
             {mapLink(detailItem) ? (
               <a className="btn primary nav-go" href={mapLink(detailItem)} target="_blank" rel="noopener">
                 <Navigation size={18} aria-hidden="true" />
@@ -1234,6 +1244,7 @@ function Book({
             <TripOverview
               trip={trip}
               started={tripHasStarted(trip)}
+              onTrip={onTrip}
               onDay={(id) => {
                 onDay(id);
                 onTab("days");
@@ -1282,6 +1293,7 @@ function Book({
             day={activeDay}
             checks={checks}
             bookKeys={bookKeys}
+            onTrip={onTrip}
             onEdit={() => {
               setPlanning(true);
               window.scrollTo({ top: 0 });
@@ -2056,6 +2068,7 @@ function DayScreen({
   onHotel,
   onMap,
   onEdit,
+  onTrip,
 }: {
   trip: TripBook;
   day: TripDay;
@@ -2068,6 +2081,7 @@ function DayScreen({
   onHotel: (index: number) => void;
   onMap: () => void;
   onEdit: () => void;
+  onTrip: (next: TripBook) => void;
 }) {
   const rationale = trip.rationales.find((item) => item.city && item.city === day.city);
   const todayKey = dayKey(day.label) || dayKey(day.title);
@@ -2236,9 +2250,14 @@ function DayScreen({
           ) : null}
           <div className="timeline">
             {route.map((item) => {
-              if (item.kind === "ride")
+              if (item.kind === "ride") {
+                const rideIndex = day.rides.indexOf(item.ride);
+                const rideStatus = bookingStatusOf({ name: `${item.ride.from} ${item.ride.to}`, detail: `${item.ride.detail} ${item.ride.note}`, bookingStatus: item.ride.bookingStatus });
+                const toggleRide = rideIndex >= 0 && rideStatus
+                  ? () => onTrip(toggleBookingStatus(trip, day.id, { rideIndex }, rideStatus))
+                  : undefined;
                 return isTransferRide(item.ride) ? (
-                  <TransferStep key={`${item.ride.from}-${item.ride.to}-${item.ride.detail}-${item.ride.at || ""}`} ride={item.ride} />
+                  <TransferStep key={`${item.ride.from}-${item.ride.to}-${item.ride.detail}-${item.ride.at || ""}`} ride={item.ride} onToggleBooking={toggleRide} />
                 ) : (
                   <RideCard
                     key={`${item.ride.from}-${item.ride.to}-${item.ride.detail}`}
@@ -2270,12 +2289,14 @@ function DayScreen({
                     }}
                   />
                 );
+              }
               if (item.kind === "meal") {
                 const mealIndex = item.index;
                 const mealItem = day.meals[mealIndex];
                 const at = visits[mealVisitKey(day.id, mealIndex)] || "";
                 const clock = displayStopTime(mealItem.at, scheduleById.get(mealItem.id));
                 const isNext = Boolean(live && nextLive && nextLive.entryId === mealItem.id);
+                const bookStatus = cardBookingStatus(mealItem, bookKeys, checks);
                 return (
                   <article className={at ? "stop meal done" : "stop meal"} key={`meal-${mealItem.id}`} data-stop-id={mealItem.id} data-next-stop={isNext ? "true" : undefined}>
                     <span className="stop-num">{item.num}</span>
@@ -2286,7 +2307,7 @@ function DayScreen({
                         <span className="stop-thumb empty" aria-hidden="true">🍽️</span>
                       )}
                       <span className="stop-copy">
-                        <StopTitle name={mealItem.name} badge={mealItem.badge} chip={<BookChip status={cardBookingStatus(mealItem, bookKeys, checks)} />} />
+                        <StopTitle name={mealItem.name} badge={mealItem.badge} chip={<BookChip status={bookStatus} onToggle={bookStatus ? () => onTrip(toggleBookingStatus(trip, day.id, { entryId: mealItem.id }, bookStatus)) : undefined} />} />
                         <small className="kind-chip">🍽️ 用餐{mealItem.slot ? ` · ${mealItem.slot}` : ""}</small>
                         {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
                         {mealItem.hours ? <small className="stop-hours"><KeepTerms text={mealItem.hours} /></small> : null}
@@ -2322,6 +2343,7 @@ function DayScreen({
                 const at = visits[hotelVisitKey(day.id, hotelIndex)] || "";
                 const clock = displayStopTime(hotelItem.at, scheduleById.get(hotelItem.id));
                 const isNext = Boolean(live && nextLive && nextLive.entryId === hotelItem.id);
+                const bookStatus = cardBookingStatus(hotelItem, bookKeys, checks);
                 return (
                   <article className={at ? "stop hotel done" : "stop hotel"} key={`hotel-${hotelItem.id}`} data-stop-id={hotelItem.id} data-next-stop={isNext ? "true" : undefined}>
                     <span className="stop-num">{item.num}</span>
@@ -2332,7 +2354,7 @@ function DayScreen({
                         <span className="stop-thumb empty" aria-hidden="true">🛏️</span>
                       )}
                       <span className="stop-copy">
-                        <StopTitle name={hotelItem.name} badge={hotelItem.badge} chip={<BookChip status={cardBookingStatus(hotelItem, bookKeys, checks)} />} />
+                        <StopTitle name={hotelItem.name} badge={hotelItem.badge} chip={<BookChip status={bookStatus} onToggle={bookStatus ? () => onTrip(toggleBookingStatus(trip, day.id, { entryId: hotelItem.id }, bookStatus)) : undefined} />} />
                         <small className="kind-chip">🛏️ 住宿</small>
                         {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
                         {hotelItem.hours ? <small className="stop-hours"><KeepTerms text={hotelItem.hours} /></small> : null}
@@ -2366,6 +2388,7 @@ function DayScreen({
               const at = visits[visitKey(day.id, spotIndex)] || "";
               const clock = displayStopTime(spotItem.at, scheduleById.get(spotItem.id));
               const isNext = Boolean(live && nextLive && nextLive.entryId === spotItem.id);
+              const bookStatus = cardBookingStatus(spotItem, bookKeys, checks);
               return (
                 <article className={at ? "stop done" : "stop"} key={`${spotItem.name}-${spotIndex}`} data-stop-id={spotItem.id} data-next-stop={isNext ? "true" : undefined}>
                   <span className="stop-num">{item.num}</span>
@@ -2376,7 +2399,7 @@ function DayScreen({
                       <span className="stop-thumb empty" aria-hidden="true">📷</span>
                     )}
                     <span className="stop-copy">
-                      <StopTitle name={spotItem.name} badge={spotItem.badge} chip={<BookChip status={cardBookingStatus(spotItem, bookKeys, checks)} />} />
+                      <StopTitle name={spotItem.name} badge={spotItem.badge} chip={<BookChip status={bookStatus} onToggle={bookStatus ? () => onTrip(toggleBookingStatus(trip, day.id, { entryId: spotItem.id }, bookStatus)) : undefined} />} />
                       <small className="kind-chip">📷 景點</small>
                       {clock ? <span className="plan-clock"><KeepTerms text={clock} /></span> : null}
                       {spotItem.hours ? <small className="stop-hours"><KeepTerms text={spotItem.hours} /></small> : null}

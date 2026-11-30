@@ -26,12 +26,30 @@ export function SecHead({
   );
 }
 
-export function BookChip({ status }: { status?: BookingStatus }) {
+export function BookChip({ status, onToggle }: { status?: BookingStatus; onToggle?: () => void }) {
   if (!status) return null;
+  const label = status === "booked" ? t("read.booked") : t("read.needed");
+  const className = status === "booked" ? "book-chip booked" : "book-chip needed";
+  if (!onToggle) {
+    return <span className={className}>{label}</span>;
+  }
+  const action = status === "booked" ? t("read.markNeeded") : t("read.markBooked");
   return (
-    <span className={status === "booked" ? "book-chip booked" : "book-chip needed"}>
-      {status === "booked" ? t("read.booked") : t("read.needed")}
-    </span>
+    <button
+      type="button"
+      className={className}
+      aria-pressed={status === "booked"}
+      aria-label={action}
+      title={action}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggle();
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {label}
+    </button>
   );
 }
 

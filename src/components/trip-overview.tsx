@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { bookingTally, cityChapters, dayCities, formatCityRange, hotelForChapter, tripHasStarted, type CityChapter } from "@/lib/trip-read";
-import { todayDay, type TripBook } from "@/lib/trip";
+import { bookingStatusOf, bookingTally, cityChapters, dayCities, formatCityRange, hotelForChapter, tripHasStarted, type CityChapter, type ToBookItem } from "@/lib/trip-read";
+import { todayDay, toggleBookingStatus, type TripBook } from "@/lib/trip";
 import { t } from "@/lib/i18n";
 import { BookChip, SecHead } from "./trip-chrome";
 
@@ -9,13 +9,18 @@ function ChapterCard({
   trip,
   todayId,
   onDay,
+  onTrip,
 }: {
   chapter: CityChapter;
   trip: TripBook;
   todayId?: string;
   onDay: (id: string) => void;
+  onTrip?: (next: TripBook) => void;
 }) {
   const hotel = hotelForChapter(trip, chapter);
+  const hotelDayId = hotel
+    ? chapter.days.find((item) => item.day.hotels.some((stay) => stay.id === hotel.id))?.day.id
+    : undefined;
   const range = formatCityRange(chapter.start, chapter.end);
   const current = todayId && chapter.days.some((item) => item.day.id === todayId);
   return (
@@ -32,7 +37,14 @@ function ChapterCard({
       {hotel ? (
         <p className="chapter-hotel">
           {t("read.hotel")} · {hotel.name}
-          <BookChip status={hotel.bookingStatus} />
+          <BookChip
+            status={bookingStatusOf(hotel)}
+            onToggle={
+              bookingStatusOf(hotel) && hotelDayId && onTrip
+                ? () => onTrip(toggleBookingStatus(trip, hotelDayId, { entryId: hotel.id }, bookingStatusOf(hotel)))
+                : undefined
+            }
+          />
         </p>
       ) : null}
       <div className="chapter-days">
@@ -54,27 +66,45 @@ function ChapterCard({
 
 function TodoList({
   items,
+  trip,
   onDay,
+  onTrip,
 }: {
-  items: { dayId: string; dayLabel: string; name: string; price?: string }[];
+  items: ToBookItem[];
+  trip: TripBook;
   onDay: (id: string) => void;
+  onTrip?: (next: TripBook) => void;
 }) {
   return (
     <ul className="todo-list">
-      {items.map((item) => (
-        <li key={`${item.dayId}-${item.name}`}>
-          <button type="button" className="todo-row" onClick={() => onDay(item.dayId)}>
-            <span>
-              <strong>{item.name}</strong>
-              <small>
-                {item.dayLabel}
-                {item.price ? ` · ${item.price}` : ""}
-              </small>
-            </span>
-            <BookChip status="needed" />
-          </button>
-        </li>
-      ))}
+      {items.map((item) => {
+        const target = item.entryId
+          ? { entryId: item.entryId }
+          : item.rideIndex != null
+            ? { rideIndex: item.rideIndex }
+            : null;
+        return (
+          <li key={`${item.dayId}-${item.entryId || item.rideIndex || item.name}`}>
+            <button type="button" className="todo-row" onClick={() => onDay(item.dayId)}>
+              <span>
+                <strong>{item.name}</strong>
+                <small>
+                  {item.dayLabel}
+                  {item.price ? ` · ${item.price}` : ""}
+                </small>
+              </span>
+              <BookChip
+                status="needed"
+                onToggle={
+                  target && onTrip
+                    ? () => onTrip(toggleBookingStatus(trip, item.dayId, target, "needed"))
+                    : undefined
+                }
+              />
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -83,10 +113,12 @@ export function TripOverview({
   trip,
   started,
   onDay,
+  onTrip,
 }: {
   trip: TripBook;
   started?: boolean;
   onDay: (id: string) => void;
+  onTrip?: (next: TripBook) => void;
 }) {
   const chapters = cityChapters(trip);
   const tally = useMemo(() => bookingTally(trip), [trip]);
@@ -103,14 +135,14 @@ export function TripOverview({
     todo.length && !live ? (
       <section className="overview-todo">
         <SecHead title={t("read.toBook")} en={t("read.toBookEn")} aside={<span>{todo.length}</span>} />
-        <TodoList items={todo} onDay={onDay} />
+        <TodoList items={todo} trip={trip} onDay={onDay} onTrip={onTrip} />
       </section>
     ) : todo.length && live ? (
       <section className="overview-todo compact">
         <button type="button" className="todo-chip" aria-expanded={openTodo} onClick={() => setOpenTodo((value) => !value)}>
           {t("read.toBookCount", { count: todo.length })}
         </button>
-        {openTodo ? <TodoList items={todo} onDay={onDay} /> : null}
+        {openTodo ? <TodoList items={todo} trip={trip} onDay={onDay} onTrip={onTrip} /> : null}
       </section>
     ) : null;
 
@@ -119,7 +151,7 @@ export function TripOverview({
       <SecHead title={t("read.chapters")} en={t("read.chaptersEn")} />
       <div className="chapter-list">
         {ordered.map((chapter) => (
-          <ChapterCard key={chapter.city} chapter={chapter} trip={trip} todayId={today?.id} onDay={onDay} />
+          <ChapterCard key={chapter.city} chapter={chapter} trip={trip} todayId={today?.id} onDay={onDay} onTrip={onTrip} />
         ))}
       </div>
     </>
