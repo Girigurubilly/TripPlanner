@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { TripMap } from "./trip-map";
+import { TripLibrary } from "./trip-library";
 import {
   BookOpen,
   CalendarDays,
@@ -26,7 +27,6 @@ import {
 } from "lucide-react";
 import {
   cityLabel,
-  dayDates,
   nextStop,
   restoreTrip,
   snapshotTrip,
@@ -167,25 +167,8 @@ function playFlip(list: HTMLElement | null, prev: Map<string, DOMRect>, skipId =
   });
 }
 
-function coverOf(trip: TripBook): string {
-  for (const day of trip.days) {
-    const image = day.images.find((item) => item.src);
-    if (image) return image.src;
-  }
-  return "";
-}
-
 function dayChip(day: TripDay, names?: Record<string, string>): { num: string; hint: string } {
   return dayChipParts(day, names);
-}
-
-function tripSpan(trip: TripBook): string {
-  const dates = dayDates(trip).filter((date): date is Date => date instanceof Date);
-  if (!dates.length) return "";
-  const fmt = (date: Date) => `${date.getMonth() + 1}/${date.getDate()}`;
-  const first = dates[0];
-  const last = dates[dates.length - 1];
-  return first.getTime() === last.getTime() ? `${first.getFullYear()} · ${fmt(first)}` : `${first.getFullYear()} · ${fmt(first)} – ${fmt(last)}`;
 }
 
 function labelTables(root: ParentNode) {
@@ -708,55 +691,45 @@ export function TripApp() {
               </button>
             </section>
           ) : (
-            <section>
-              <div className="lib-head">
-                <h1>我的行程</h1>
-                <p className="muted">撳一張卡打開。{t("lib.reupload")}筆記保留。</p>
-              </div>
-              <div className="trip-grid">
-                {ordered.map((trip) => (
-                  <TripCard
-                    key={trip.id}
-                    trip={trip}
-                    onOpen={() => {
-                      const today = todayDay(trip);
+            <TripLibrary
+              trips={ordered}
+              onOpen={(trip) => {
+                const today = todayDay(trip);
+                setOpenId(trip.id);
+                setTab(today ? "days" : "");
+                setDayId(today?.id || trip.days[0]?.id || "");
+                setStatus("");
+                setError("");
+              }}
+              onDelete={(trip) => {
+                const snap = snapshotTrip(trips, trip.id);
+                setTrips(deleteTrip(trips, trip.id));
+                setStatus("");
+                window.clearTimeout(undoTimer.current);
+                setUndo(snap);
+                undoTimer.current = window.setTimeout(() => setUndo(null), 7000);
+              }}
+              onPick={
+                moneyAsk
+                  ? (trip) => {
+                      saveMoneyLink(moneyAsk.id, trip.id);
+                      rememberMoneyRef({ ...moneyAsk, book: trip.id });
+                      if (moneyAsk.pick) {
+                        // Reuse the MoneyTracker tab (window name "money-tracker") instead of replacing this one.
+                        const back = moneyLinkBackUrl(moneyAsk, trip.id, trip.title);
+                        if (openMoney(back) === "here") return;
+                      }
+                      setMoneyAsk(null);
+                      const opened = focusDay(trip, moneyAsk.day);
                       setOpenId(trip.id);
-                      setTab(today ? "days" : "");
-                      setDayId(today?.id || trip.days[0]?.id || "");
-                      setStatus("");
-                      setError("");
-                    }}
-                    onDelete={() => {
-                      const snap = snapshotTrip(trips, trip.id);
-                      setTrips(deleteTrip(trips, trip.id));
-                      setStatus("");
-                      window.clearTimeout(undoTimer.current);
-                      setUndo(snap);
-                      undoTimer.current = window.setTimeout(() => setUndo(null), 7000);
-                    }}
-                    onPick={
-                      moneyAsk
-                        ? () => {
-                            saveMoneyLink(moneyAsk.id, trip.id);
-                            rememberMoneyRef({ ...moneyAsk, book: trip.id });
-                            if (moneyAsk.pick) {
-                              // Reuse the MoneyTracker tab (window name "money-tracker") instead of replacing this one.
-                              const back = moneyLinkBackUrl(moneyAsk, trip.id, trip.title);
-                              if (openMoney(back) === "here") return;
-                            }
-                            setMoneyAsk(null);
-                            const opened = focusDay(trip, moneyAsk.day);
-                            setOpenId(trip.id);
-                            setTab(opened.tab);
-                            setDayId(opened.dayId);
-                            setStatus(`已配對「${trip.title}」。`);
-                          }
-                        : undefined
+                      setTab(opened.tab);
+                      setDayId(opened.dayId);
+                      setStatus(`已配對「${trip.title}」。`);
                     }
-                  />
-                ))}
-              </div>
-            </section>
+                  : undefined
+              }
+              progressOf={bookingProgress}
+            />
           )}
           {status ? <p className="status">{status}</p> : null}
           {undo ? (
@@ -815,74 +788,6 @@ export function TripApp() {
         setTrips(list);
       }}
     />
-  );
-}
-
-function TripCard({
-  trip,
-  onOpen,
-  onDelete,
-  onPick,
-}: {
-  trip: TripBook;
-  onOpen: () => void;
-  onDelete: () => void;
-  onPick?: () => void;
-}) {
-  const [confirm, setConfirm] = useState(false);
-  const cover = coverOf(trip);
-  const cities = [...new Set(trip.days.map((day) => day.city).filter(Boolean))];
-  const progress = bookingProgress(trip);
-  return (
-    <article className="trip-tile">
-      <button className="trip-open" type="button" onClick={onOpen}>
-        {cover ? <img className="trip-cover" src={cover} alt="" /> : <span className="trip-cover empty-cover" />}
-        <span className="trip-copy">
-          <strong>
-            {trip.title}
-            <span className="tile-go">{t("lib.open")}</span>
-          </strong>
-          {trip.subtitle ? <span className="muted">{trip.subtitle}</span> : null}
-          {cities.length ? (
-            <span className="chips">
-              {cities.map((city) => (
-                <span className={`chip city-${city}`} key={city}>
-                  {cityLabel(city, trip.cityNames)}
-                </span>
-              ))}
-            </span>
-          ) : null}
-          <span className="muted">{tripStats(trip)}</span>
-          {onPick && tripSpan(trip) ? <span className="muted">{tripSpan(trip)}</span> : null}
-          {timingLabel(tripTiming(trip)) ? <span className="when">{timingLabel(tripTiming(trip))}</span> : null}
-          {progress.total ? <span className="muted">已訂 {progress.done}／{progress.total}</span> : null}
-        </span>
-      </button>
-      <div className="tile-actions">
-        {onPick ? (
-          <button className="btn primary" type="button" onClick={onPick}>
-            呢個就係
-          </button>
-        ) : null}
-        <button className="icon-btn" type="button" aria-label="儲存行程" onClick={() => void downloadTrip(trip)}>
-          <Download size={18} aria-hidden="true" />
-        </button>
-        <button className="icon-btn" type="button" aria-label="刪除行程" onClick={() => setConfirm(true)}>
-          <Trash2 size={18} aria-hidden="true" />
-        </button>
-      </div>
-      {confirm ? (
-        <div className="confirm-row">
-          <span>刪除呢個行程？</span>
-          <button className="btn danger" type="button" onClick={onDelete}>
-            刪除
-          </button>
-          <button className="btn ghost" type="button" onClick={() => setConfirm(false)}>
-            取消
-          </button>
-        </div>
-      ) : null}
-    </article>
   );
 }
 
