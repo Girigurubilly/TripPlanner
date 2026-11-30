@@ -30,6 +30,9 @@
   --radius: 14px;
   --radius-sm: 10px;
   --font: "PingFang HK", "PingFang TC", "Noto Sans TC", "Heiti TC", system-ui, sans-serif;
+  --font-display: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", "Hiragino Mincho ProN", "Times New Roman", serif;
+  --radius-lg: 18px;
+  --shadow-panel: 0 8px 28px rgba(80, 60, 30, 0.07);
   --motion-fast: 180ms;
   --motion-med: 280ms;
   --motion-slow: 420ms;
@@ -4029,4 +4032,378 @@ button.navrow:focus-visible,
   .lib-flow {
     scroll-behavior: auto;
   }
+}
+
+/* ---- In-trip book system: extend the library language into an open trip. ---- */
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 22px 2px 10px;
+}
+.sec-head-lg {
+  margin-top: 6px;
+  margin-bottom: 14px;
+}
+.sec-head h1,
+.sec-head h2,
+.sec-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.sec-head h1 {
+  font-size: 1.55rem;
+}
+.sec-head h2 {
+  font-size: 1.18rem;
+}
+.sec-head h3 {
+  font-size: 1.02rem;
+}
+.sec-en {
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  font-weight: 650;
+}
+.sec-line {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  align-self: center;
+  min-width: 12px;
+}
+.sec-aside {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.sec-aside .label-actions {
+  margin-left: 0;
+}
+
+.topbar {
+  background: color-mix(in srgb, var(--paper) 86%, #fff);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.top-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.icon-btn {
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.search-input {
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.daystrip.dayjump-sticky,
+.screen > .dayjump {
+  background: color-mix(in srgb, var(--paper) 94%, #fff);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: none;
+  border-bottom: 1px solid var(--line);
+}
+.daychip {
+  box-shadow: var(--shadow);
+}
+.daychip.on {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.screen-title,
+.day-objective,
+.cover h1,
+.day-chapter .day-objective {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.day-chapter {
+  margin: 2px 2px 18px;
+  padding-bottom: 4px;
+}
+.day-chapter .eyebrow {
+  letter-spacing: 0.04em;
+}
+
+.cover {
+  box-shadow: var(--shadow-panel);
+  border-radius: var(--radius-lg);
+}
+.cover figcaption {
+  padding: 48px 16px 16px;
+  background: linear-gradient(180deg, transparent 0%, rgba(18, 14, 10, 0.88) 100%);
+}
+.cover h1 {
+  font-size: 1.42rem;
+}
+
+.next-stop {
+  border-radius: var(--radius-lg);
+  border-left-width: 5px;
+  box-shadow: var(--shadow-panel);
+  padding: 14px 16px 16px;
+}
+.next-kicker {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+}
+
+.stop-card {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.stop-num {
+  box-shadow: 0 0 0 4px var(--paper);
+}
+
+.sheet,
+.panel-sheet {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.panel-sheet,
+.more-screen .sheet,
+.costs .cost-card {
+  border-left: 5px solid var(--accent);
+}
+.sheet .navrow,
+.sheet button.navrow {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  min-height: 64px;
+}
+.sheet .navrow:last-child,
+.sheet button.navrow:last-child {
+  border-bottom: 0;
+}
+.navrow-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+  color: var(--teal);
+  display: grid;
+  place-items: center;
+}
+.navrow-go {
+  color: var(--muted);
+}
+
+.cost-card {
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+  padding: 18px 18px 16px;
+}
+.cost-label {
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.cost-total {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.cost-day-head {
+  font-family: var(--font-display);
+}
+.money-send {
+  border-radius: 999px;
+}
+
+.food-meal-card {
+  padding: 14px;
+  margin: 0 0 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-bottom-width: 1px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.food-meal-card:last-child {
+  border-bottom-width: 1px;
+}
+
+.map-bar {
+  background: color-mix(in srgb, var(--paper) 70%, #fff);
+  border-top: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 24px rgba(80, 60, 30, 0.06);
+  padding: 12px 16px 14px;
+}
+.map-now strong {
+  font-family: var(--font-display);
+}
+.map-picks button.on {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.dock {
+  background: color-mix(in srgb, var(--paper) 82%, #fff);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 -10px 28px rgba(80, 60, 30, 0.06);
+}
+.dock button[aria-current="page"] .dock-ico {
+  background: color-mix(in srgb, var(--accent) 16%, #fff);
+}
+
+.fold {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.fold-bar strong {
+  font-family: var(--font-display);
+}
+
+.planner .stamp,
+.wish-kinds .stamp,
+.dwell-pick button,
+.plan-leg-modes button,
+.plan-leg-mins button {
+  border-radius: 999px;
+}
+.planner .plan-list,
+.extras.planner .plan-list {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.food-day-block .sheet.plan {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  border-radius: 0;
+}
+.plan-empty,
+.why {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+.why {
+  border-left: 5px solid var(--navy);
+}
+
+.day-money {
+  margin: 16px 0;
+}
+
+.undo-toast {
+  font-family: var(--font);
+}
+
+@media (min-width: 900px) {
+  .app-shell main {
+    max-width: 880px;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .cover img {
+    height: 300px;
+  }
+  .cost-total {
+    font-size: 2.25rem;
+  }
+  .next-stop {
+    padding: 18px 20px 20px;
+  }
+  .sec-head h1 {
+    font-size: 1.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell.book-open > main {
+    animation: book-open var(--motion-slow) var(--ease) both;
+    transform-origin: left center;
+  }
+  .day-pane.page-turn {
+    animation: page-turn var(--motion-slow) var(--ease) both;
+    transform-origin: right center;
+  }
+}
+
+@keyframes book-open {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateY(-9deg) translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes page-turn {
+  from {
+    opacity: 0;
+    transform: perspective(1100px) rotateY(-11deg) translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.book-open > main,
+  .day-pane.page-turn {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+.segment {
+  flex-wrap: wrap;
+}
+.segment > div,
+.segment > button {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  min-height: 36px;
+  line-height: 36px;
+  font-weight: 650;
+}
+.segment > div.on,
+.segment > button.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.sec-head,
+.extras.planner,
+.planner {
+  scroll-margin-top: 140px;
 }

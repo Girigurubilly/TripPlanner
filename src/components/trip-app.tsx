@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { TripMap } from "./trip-map";
 import { TripLibrary } from "./trip-library";
+import { SecHead } from "./trip-chrome";
 import {
   BookOpen,
   CalendarDays,
@@ -1092,7 +1093,7 @@ function Book({
   }
 
   return (
-    <div className="app book app-shell" onClick={onContentClick}>
+    <div className="app book app-shell book-open" onClick={onContentClick}>
       <header className="topbar">
         <button className="icon-btn" type="button" aria-label={subScreen ? "返回" : "返回行程庫"} onClick={goBack}>
           <ChevronLeft size={20} aria-hidden="true" />
@@ -1193,7 +1194,7 @@ function Book({
 
         {!searching && !detailItem && rootTab === "overview" && activeTab !== "costs" ? (
           <article className="screen reading">
-            <h1 className="screen-title">{trip.title}</h1>
+            <SecHead as="h1" title={trip.title} en={t("sec.overviewEn")} />
             {trip.subtitle ? <p className="lede">{trip.subtitle}</p> : null}
             {trip.tagline ? <p className="lede">{trip.tagline}</p> : null}
             {[...new Set(trip.days.map((day) => day.city).filter(Boolean))].length ? (
@@ -1294,7 +1295,7 @@ function Book({
                     );
                   })}
                 </div>
-                <h2 className="section-label">{activeDay.label} · 今日餐</h2>
+                <SecHead title={`${activeDay.label} · ${t("sec.eat")}`} en={t("sec.eatEn")} />
                 {activeDay.meals.length ? (
                   <div className="sheet plan">
                     {activeDay.meals.map((meal, index) => (
@@ -1394,7 +1395,7 @@ function Book({
 
         {!searching && !detailItem && rootTab === "guides" && !openGuide ? (
           <section className="screen">
-            <h1 className="screen-title">{t("tab.guides")}</h1>
+            <SecHead as="h1" title={t("tab.guides")} en={t("sec.guidesEn")} />
             {guideMenus.map((menu) => (
               <div key={menu.guide.id}>
                 <h2 className="sheet-label">{chipTitle(menu.guide.label)}</h2>
@@ -2091,7 +2092,7 @@ function DayScreen({
           );
         })}
       </div>
-      <div className="day-pane" key={day.id}>
+      <div className="day-pane page-turn" key={day.id}>
       {live ? <NextStopCard trip={trip} day={day} visits={visits} onSpot={onSpot} onMeal={onMeal} onHotel={onHotel} /> : null}
       {titleDayCountHint(trip.title, trip.subtitle, trip.days.length) ? (
         <p className="soft-hint day-count-hint">{titleDayCountHint(trip.title, trip.subtitle, trip.days.length)}</p>
@@ -2112,14 +2113,14 @@ function DayScreen({
           </figcaption>
         </figure>
       ) : (
-        <>
+        <div className="day-chapter">
           <p className="eyebrow">
             第 {index + 1} / {trip.days.length} 日
             {day.city ? ` · ${cityLabel(day.city, trip.cityNames)}` : ""}
           </p>
           <p className="day-when">{headline.when}</p>
           <h1 className="screen-title day-objective">{headline.objective}</h1>
-        </>
+        </div>
       )}
       {moreImages.length && !live ? (
         <div className="dayimgs thumbs">
@@ -2154,15 +2155,18 @@ function DayScreen({
       </div>
       {day.spots.length || day.rides.length || day.timeline.length ? (
         <>
-          <h2 className="section-label">
-            今日行程
-            <span className="label-actions">
-              <button className="map-jump" type="button" onClick={onMap}>
-                地圖
-              </button>
-              <span className="muted">已去 {seen}／{totalEntries}</span>
-            </span>
-          </h2>
+          <SecHead
+            title={t("sec.today")}
+            en={t("sec.todayEn")}
+            aside={
+              <span className="label-actions">
+                <button className="map-jump" type="button" onClick={onMap}>
+                  地圖
+                </button>
+                <span className="muted">已去 {seen}／{totalEntries}</span>
+              </span>
+            }
+          />
           {day.startTime || schedule.travelTotal || (schedule.dwellTotal && schedule.travelTotal) ? (
             <p className="tiny day-schedule-sum">
               {day.startTime ? <>出發 {day.startTime}</> : null}
@@ -2381,7 +2385,7 @@ function DayScreen({
       <ExtraStops tripId={trip.id} dayId={day.id} />
       {rationale ? (
         <section className="why">
-          <h2>點解今日咁排</h2>
+          <SecHead title={t("sec.why")} en={t("sec.whyEn")} />
           {todayPoint ? (
             <p>{todayPoint.text}</p>
           ) : rationale.summary ? (
@@ -2558,7 +2562,7 @@ function CostsScreen({ trip, costs, onDay }: { trip: TripBook; costs: TripCosts;
   const kinds = ["hotel", "ride", "meal", "sight", "other"] as const;
   return (
     <article className="screen reading costs">
-      <h1 className="screen-title">費用</h1>
+      <SecHead as="h1" title={t("sec.costs")} en={t("sec.costsEn")} />
       {!costs.count ? <p className="lede">呢本行程未有寫價錢嘅項目。喺景點、餐廳、住宿或交通寫低價錢，就會喺度計數。</p> : null}
       {costs.count ? (
         <section className="cost-card">
@@ -2836,9 +2840,9 @@ function MoreScreen({
   });
   return (
     <section className="screen more-screen">
-      <h1 className="screen-title">{t("tab.more")}</h1>
-      <h2 className="sheet-label">{t("more.trip")}</h2>
-      <div className="sheet">
+      <SecHead as="h1" title={t("tab.more")} en={t("sec.moreEn")} />
+      <SecHead title={t("more.trip")} en={t("sec.tripEn")} />
+      <div className="sheet panel-sheet">
         {rows.map((row) => {
           const Icon = row.icon;
           return (
@@ -2855,8 +2859,8 @@ function MoreScreen({
           );
         })}
       </div>
-      <h2 className="sheet-label">{t("more.keep")}</h2>
-      <div className="sheet">
+      <SecHead title={t("more.keep")} en={t("sec.keepEn")} />
+      <div className="sheet panel-sheet">
         <button className="navrow" type="button" onClick={() => void downloadTrip(trip)}>
           <span className="navrow-icon" aria-hidden="true">
             <Download size={18} />
@@ -3005,7 +3009,7 @@ function SpotDining({ day, spot, guide }: { day: TripDay; spot: TripSpot; guide?
   if (!places.length) return null;
   return (
     <section className="meals">
-      <h2 className="section-label">餐廳</h2>
+      <SecHead title={t("sec.meals")} en={t("sec.mealsEn")} />
       {places.map((place) => (
         <article className="meal" key={`${place.name}-${place.address}`}>
           <h3>{place.name}</h3>
@@ -3091,7 +3095,7 @@ function Transport({ trip, dayId, onDay }: { trip: TripBook; dayId: string; onDa
       {trip.transport.introHtml ? <div className="note" dangerouslySetInnerHTML={{ __html: trip.transport.introHtml }} /> : null}
       {day ? (
         <article id={`leg-${day.id}`}>
-          <h2 className="section-label">{day.label}</h2>
+          <SecHead title={day.label} en={t("sec.transportEn")} />
           {day.rides.length ? (
             <div className="sheet plan">
               {day.rides.map((ride) => (
@@ -3105,7 +3109,7 @@ function Transport({ trip, dayId, onDay }: { trip: TripBook; dayId: string; onDa
       ) : null}
       {leftover.length ? (
         <section className="transport-extra">
-          <h2 className="section-label">其他交通備註</h2>
+          <SecHead title={t("sec.notes")} en={t("sec.notesEn")} />
           <p className="soft-hint">唔屬於上面日子嘅舊格式交通說明，只顯示一次。</p>
           {leftover.map((block) => (
             <article className="reading block" key={block.heading}>
@@ -3383,9 +3387,11 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
 
   return (
     <div className="extras planner">
-      <h2 className="section-label">
-        今日規劃 <small>{entries.length ? `${entries.length} 個地方` : "未有地方"}</small>
-      </h2>
+      <SecHead
+        title={t("sec.plan")}
+        en={t("sec.planEn")}
+        aside={<span>{entries.length ? t("sec.planCount", { count: entries.length }) : t("sec.planEmpty")}</span>}
+      />
       <p className="tiny">打店名或者貼 Google 地圖連結，直接加入今日。拖住 ⠿ 或者用 ↑↓ 排次序，估停留同站與站交通；可選填出發時間睇時鐘行程。</p>
       <div className="wish-kinds">
         {(
@@ -3572,7 +3578,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
 
       {dayRows.length ? (
         <>
-          <h3 className="section-label plan-sub">願望清單（未入行程）</h3>
+          <SecHead as="h3" title={`${t("sec.wish")}（未入行程）`} en={t("sec.wishEn")} />
           <div className="sheet">
             {dayRows.map((row) => (
               <div className="extra-row" key={row.id}>
@@ -3879,7 +3885,7 @@ function ExtraStops({ tripId, dayId }: { tripId: string; dayId: string }) {
     <div className="extras">
       {rows.length ? (
         <>
-          <h2 className="section-label">未排行程</h2>
+          <SecHead title={t("sec.extra")} en={t("sec.extraEn")} />
           <div className="sheet">
             {rows.map((stop) => (
               <div className="extra-row" key={stop.id}>
