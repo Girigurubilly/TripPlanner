@@ -31,7 +31,11 @@
   --radius-sm: 10px;
   --font: "PingFang HK", "PingFang TC", "Noto Sans TC", "Heiti TC", system-ui, sans-serif;
   --motion-fast: 180ms;
+  --motion-med: 280ms;
+  --motion-slow: 420ms;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -2019,8 +2023,12 @@ a.stamp {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -2177,6 +2185,10 @@ a.stamp {
   white-space: nowrap;
 }
 .dock button[aria-current="page"] {
+  color: var(--accent);
+}
+.dock button[aria-current="page"] .dock-ico {
+  background: #f8ebe3;
   color: var(--accent);
 }
 .screen-title {
@@ -2447,6 +2459,86 @@ a.stamp {
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.5;
+}
+.empty h1 {
+  margin: 8px 0 4px;
+  font-size: 1.35rem;
+  font-weight: 650;
+  text-align: left;
+  align-self: stretch;
+}
+.empty-steps {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.empty-steps li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.empty-steps .step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.empty-steps .prompt-link {
+  font-size: 1rem;
+}
+.tile-go {
+  margin-left: 8px;
+  color: var(--teal);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.plan-reorder {
+  margin: 10px 2px 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.fold-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.fold-reveal > .fold-reveal-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.fold.open > .fold-reveal,
+.meals.fold-open > .fold-reveal,
+.leg.openable.is-open > .fold-reveal {
+  grid-template-rows: 1fr;
+}
+.dock-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 22px;
+  border-radius: 999px;
+}
+.money-flash {
+  margin: 6px 0 0;
+  color: var(--teal);
+  font-size: 0.85rem;
+  font-weight: 650;
 }
 .import-preview {
   margin: 0 0 16px;
@@ -2879,18 +2971,21 @@ button.navrow:focus-visible,
   font-weight: 800;
 }
 
-/* ---- Restrained motion: only for people who have not asked for less. ---- */
+/* ---- Motion: teach the UI (where things go, what changed, what’s tappable).
+      All of it is gated so prefers-reduced-motion users get an instant UI. ---- */
 @media (prefers-reduced-motion: no-preference) {
-  .screen {
-    animation: screen-in var(--motion-fast) var(--ease) both;
+  .screen,
+  .day-pane,
+  .motion-in {
+    animation: screen-in var(--motion-med) var(--ease) both;
   }
   .stamp.on,
   .stamp-lg.on {
-    animation: stamp-pop 280ms var(--ease);
+    animation: stamp-pop var(--motion-med) var(--ease);
   }
   .meter span {
     transform-origin: left center;
-    transition: width 420ms var(--ease);
+    transition: width var(--motion-slow) var(--ease);
     animation: meter-grow 520ms var(--ease) both;
   }
   .daychip {
@@ -2904,24 +2999,130 @@ button.navrow:focus-visible,
     transform: scale(1.04);
   }
   .daychip:active,
-  .dock button:active {
-    transform: scale(0.96);
+  .dock button:active,
+  .btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  .navrow:active,
+  .trip-open:active,
+  .fold-bar:active,
+  .fold-card:active,
+  .dropzone:active,
+  .plan-grip:active {
+    transform: scale(0.97);
+  }
+  .btn,
+  .icon-btn,
+  .navrow,
+  .trip-open,
+  .fold-bar,
+  .fold-card,
+  .dropzone,
+  .cost-day-head,
+  .plan-grip {
+    transition:
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) var(--ease),
+      transform var(--motion-fast) var(--ease-press);
   }
   .dock button {
     transition: color var(--motion-fast) ease, transform var(--motion-fast) var(--ease);
   }
+  .dock-ico {
+    transition:
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease,
+      transform var(--motion-med) var(--ease);
+  }
+  .dock button[aria-current="page"] .dock-ico {
+    animation: stamp-pop var(--motion-med) var(--ease);
+  }
+  .navrow-go {
+    transition: transform var(--motion-fast) var(--ease), color var(--motion-fast) ease;
+  }
+  .navrow:active .navrow-go {
+    transform: translateX(3px);
+  }
   .next-stop,
-  .undo-toast {
-    animation: screen-in 220ms var(--ease) both;
+  .undo-toast,
+  .status,
+  .confirm-row,
+  .import-preview,
+  .plan-flash,
+  .money-flash,
+  .plan-empty {
+    animation: screen-in var(--motion-med) var(--ease) both;
   }
   .undo-toast {
     animation-name: toast-in;
   }
+  .trip-tile {
+    animation: screen-in var(--motion-med) var(--ease) both;
+  }
+  .trip-grid .trip-tile:nth-child(1) { animation-delay: 0ms; }
+  .trip-grid .trip-tile:nth-child(2) { animation-delay: 40ms; }
+  .trip-grid .trip-tile:nth-child(3) { animation-delay: 80ms; }
+  .trip-grid .trip-tile:nth-child(4) { animation-delay: 120ms; }
+  .trip-grid .trip-tile:nth-child(5) { animation-delay: 160ms; }
+  .trip-grid .trip-tile:nth-child(n + 6) { animation-delay: 200ms; }
+  .empty-steps li {
+    animation: screen-in var(--motion-med) var(--ease) both;
+  }
+  .empty-steps li:nth-child(1) { animation-delay: 0ms; }
+  .empty-steps li:nth-child(2) { animation-delay: 70ms; }
+  .empty-steps li:nth-child(3) { animation-delay: 140ms; }
+  .dropzone {
+    animation: dropzone-pulse 2.4s var(--ease) infinite;
+  }
+  .dropzone.over {
+    animation: none;
+    transform: scale(1.01);
+    box-shadow: 0 0 0 3px #f4d7b8;
+  }
+  .fold-reveal {
+    transition: grid-template-rows var(--motion-med) var(--ease);
+  }
+  .fold-go,
+  .fold-bar span {
+    transition: transform var(--motion-fast) var(--ease);
+  }
+  .plan-row {
+    transition:
+      background-color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) var(--ease),
+      transform var(--motion-fast) var(--ease);
+  }
+  .plan-row.lifted {
+    transform: scale(1.02);
+  }
+  .lightbox {
+    animation: fade-in var(--motion-fast) ease both;
+  }
+  .lightbox img {
+    animation: zoom-in var(--motion-med) var(--ease) both;
+  }
+  .stop.done .stop-num {
+    animation: stamp-pop var(--motion-med) var(--ease);
+  }
+  .cost-items li.logged,
+  .money-send.logged,
+  .money-send.just-sent {
+    animation: confirm-flash var(--motion-slow) var(--ease);
+  }
+  .sheet .navrow {
+    animation: screen-in var(--motion-fast) var(--ease) both;
+  }
+  .sheet .navrow:nth-child(1) { animation-delay: 0ms; }
+  .sheet .navrow:nth-child(2) { animation-delay: 40ms; }
+  .sheet .navrow:nth-child(3) { animation-delay: 80ms; }
+  .sheet .navrow:nth-child(4) { animation-delay: 120ms; }
+  .sheet .navrow:nth-child(n + 5) { animation-delay: 160ms; }
 }
 @keyframes screen-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -2931,7 +3132,7 @@ button.navrow:focus-visible,
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -2956,6 +3157,29 @@ button.navrow:focus-visible,
   to {
     transform: scaleX(1);
   }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes confirm-flash {
+  0% { box-shadow: 0 0 0 0 rgba(30, 111, 111, 0.35); }
+  60% { box-shadow: 0 0 0 8px rgba(30, 111, 111, 0); }
+  100% { box-shadow: none; }
+}
+@keyframes dropzone-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(179, 84, 30, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(179, 84, 30, 0.12); }
 }
 
 /* 今日規劃 — in-app day planner */
@@ -3005,6 +3229,9 @@ button.navrow:focus-visible,
   border-radius: 16px;
   overflow: hidden;
 }
+.plan-list.dragging {
+  overflow: visible;
+}
 .plan-row {
   display: grid;
   grid-template-columns: 36px 22px minmax(0, 1fr) auto;
@@ -3020,8 +3247,11 @@ button.navrow:focus-visible,
   border-bottom: 0;
 }
 .plan-row.lifted {
-  background: #f3faf9;
-  box-shadow: inset 3px 0 0 var(--teal);
+  position: relative;
+  z-index: 3;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(80, 60, 30, 0.16), inset 3px 0 0 var(--teal);
 }
 .plan-list.dragging {
   user-select: none;
@@ -3036,7 +3266,7 @@ button.navrow:focus-visible,
   min-height: 44px;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: #6d6458;
   cursor: grab;
   touch-action: none;
 }
@@ -3229,10 +3459,5 @@ button.navrow:focus-visible,
   .plan-row {
     grid-template-columns: 36px 22px minmax(0, 1fr) auto auto;
     grid-template-areas: "grip pos main dwell actions";
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .plan-row {
-    transition: background-color 0.15s ease;
   }
 }

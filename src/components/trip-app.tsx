@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { TripMap } from "./trip-map";
 import {
   BookOpen,
@@ -135,6 +135,37 @@ const DOCK_LABEL: Record<DockTab, Parameters<typeof t>[0]> = {
   eat: "tab.eat",
   more: "tab.more",
 };
+
+function motionOk(): boolean {
+  return typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function readFlipMap(list: HTMLElement | null): Map<string, DOMRect> {
+  const map = new Map<string, DOMRect>();
+  if (!list) return map;
+  list.querySelectorAll<HTMLElement>("[data-flip]").forEach((el) => {
+    const id = el.dataset.flip;
+    if (id) map.set(id, el.getBoundingClientRect());
+  });
+  return map;
+}
+
+function playFlip(list: HTMLElement | null, prev: Map<string, DOMRect>, skipId = ""): void {
+  if (!list || !prev.size || !motionOk()) return;
+  list.querySelectorAll<HTMLElement>("[data-flip]").forEach((el) => {
+    const id = el.dataset.flip;
+    if (!id || id === skipId) return;
+    const box = prev.get(id);
+    if (!box) return;
+    const next = el.getBoundingClientRect();
+    const dy = box.top - next.top;
+    if (Math.abs(dy) < 1) return;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
+      duration: 280,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+  });
+}
 
 function coverOf(trip: TripBook): string {
   for (const day of trip.days) {
@@ -640,7 +671,26 @@ export function TripApp() {
           ) : null}
           {trips.length === 0 ? (
             <section className="empty">
-              <p className="empty-lead">平常做法：撳「用 AI 寫行程」，問完之後下載 JSON，再上傳呢度睇。</p>
+              <h1>{t("empty.title")}</h1>
+              <p className="empty-lead">{t("empty.lead")}</p>
+              <ol className="empty-steps">
+                <li>
+                  <span className="step-num" aria-hidden="true">1</span>
+                  <button className="prompt-link" type="button" onClick={() => void copyPrompt()}>
+                    <Copy size={16} aria-hidden="true" />
+                    {t("empty.step1")}
+                  </button>
+                </li>
+                <li>
+                  <span className="step-num" aria-hidden="true">2</span>
+                  <span>{t("empty.step2")}</span>
+                </li>
+                <li>
+                  <span className="step-num" aria-hidden="true">3</span>
+                  <span>{t("empty.step3")}</span>
+                </li>
+              </ol>
+              {promptFallback ? <textarea className="prompt-box" readOnly value={AI_TRIP_PROMPT} /> : null}
               <button
                 className={dragOver ? "dropzone over" : "dropzone"}
                 type="button"
@@ -653,8 +703,8 @@ export function TripApp() {
                 onDrop={onDrop}
               >
                 <Upload size={28} aria-hidden="true" />
-                <strong>上傳 AI 產出嘅行程</strong>
-                <span>唔使手寫 JSON。檔案只存在呢部手機，亦可選同步 Google Drive</span>
+                <strong>{t("empty.upload")}</strong>
+                <span>{t("empty.uploadHint")}</span>
               </button>
             </section>
           ) : (
@@ -733,14 +783,16 @@ export function TripApp() {
             </p>
           ) : null}
           {error ? <p className="status error">{error}</p> : null}
-          <p className="prompt-row">
-            <button className="prompt-link" type="button" onClick={() => void copyPrompt()}>
-              <Copy size={16} aria-hidden="true" />
-              用 AI 寫行程
-            </button>
-          </p>
-          {promptFallback ? (
-            <textarea className="prompt-box" readOnly value={AI_TRIP_PROMPT} />
+          {trips.length ? (
+            <>
+              <p className="prompt-row">
+                <button className="prompt-link" type="button" onClick={() => void copyPrompt()}>
+                  <Copy size={16} aria-hidden="true" />
+                  用 AI 寫行程
+                </button>
+              </p>
+              {promptFallback ? <textarea className="prompt-box" readOnly value={AI_TRIP_PROMPT} /> : null}
+            </>
           ) : null}
           <DrivePanel onLibraryChange={() => setTrips(loadTrips())} />
         </main>
@@ -786,7 +838,10 @@ function TripCard({
       <button className="trip-open" type="button" onClick={onOpen}>
         {cover ? <img className="trip-cover" src={cover} alt="" /> : <span className="trip-cover empty-cover" />}
         <span className="trip-copy">
-          <strong>{trip.title}</strong>
+          <strong>
+            {trip.title}
+            <span className="tile-go">{t("lib.open")}</span>
+          </strong>
           {trip.subtitle ? <span className="muted">{trip.subtitle}</span> : null}
           {cities.length ? (
             <span className="chips">
@@ -1524,7 +1579,11 @@ function Book({
           const target = slot === "eat" ? eatGuides[0]?.id || "food" : slot;
           return (
             <button key={slot} type="button" aria-current={on ? "page" : undefined} data-on={on ? "true" : undefined} onClick={() => openDock(target)}>
-              {Icon ? <Icon size={20} aria-hidden="true" /> : null}
+              {Icon ? (
+                <span className="dock-ico" aria-hidden="true">
+                  <Icon size={20} />
+                </span>
+              ) : null}
               <span>{t(DOCK_LABEL[slot])}</span>
             </button>
           );
@@ -1616,12 +1675,16 @@ function FoldSection({ title, html, tripId, startOpen }: { title: string; html: 
     if (open && ref.current) mountBookingChecks(ref.current, tripId, /預訂|預約/.test(title));
   }, [open, html, tripId, title]);
   return (
-    <section className="fold">
+    <section className={open ? "fold open" : "fold"}>
       <button className="fold-bar" type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <strong>{title}</strong>
         <span>{open ? "收起" : "展開"}</span>
       </button>
-      {open ? <div className="reading" ref={ref} dangerouslySetInnerHTML={{ __html: html }} /> : null}
+      <div className="fold-reveal" inert={open ? undefined : true} aria-hidden={open ? undefined : true}>
+        <div className="fold-reveal-inner">
+          <div className="reading" ref={ref} dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
+      </div>
     </section>
   );
 }
@@ -2123,6 +2186,7 @@ function DayScreen({
           );
         })}
       </div>
+      <div className="day-pane" key={day.id}>
       {live ? <NextStopCard trip={trip} day={day} visits={visits} onSpot={onSpot} onMeal={onMeal} onHotel={onHotel} /> : null}
       {titleDayCountHint(trip.title, trip.subtitle, trip.days.length) ? (
         <p className="soft-hint day-count-hint">{titleDayCountHint(trip.title, trip.subtitle, trip.days.length)}</p>
@@ -2434,6 +2498,7 @@ function DayScreen({
         </section>
       ) : null}
       <DayNotes tripId={trip.id} dayId={day.id} />
+      </div>
     </section>
   );
 }
@@ -2532,6 +2597,7 @@ function localToday(): string {
 /** 「記低今日開支」: one tap sends every unlogged priced item on this day to Money's multi-row sheet. */
 function DayMoneyBatch({ trip, day, items: given, compact }: { trip: TripBook; day: TripDay; items?: SpendItem[]; compact?: boolean }) {
   const marks = useMoneyMarks();
+  const [justSent, setJustSent] = useState(false);
   const items = given || dayCostItems(trip, day);
   if (!items.length) return null;
   const pending = items.filter((item) => !marks.logged.has(item.key || ""));
@@ -2553,20 +2619,22 @@ function DayMoneyBatch({ trip, day, items: given, compact }: { trip: TripBook; d
   return (
     <div className={compact ? "day-money compact" : "day-money"}>
       <a
-        className="btn primary money-send"
+        className={sent || justSent ? "btn primary money-send just-sent" : "btn primary money-send"}
         href={href}
         target={MONEY_WINDOW}
         onClick={(event) => {
           event.stopPropagation();
           for (const item of batch) markSent(item.key || "");
           marks.bump();
+          setJustSent(true);
           if (!plainClick(event)) return;
           event.preventDefault();
           openMoney(href);
         }}
       >
-        {sent ? "已送去理財，未確認 · 再開" : today ? `記低今日開支（${batch.length} 項）` : `記低呢日開支（${batch.length} 項）`}
+        {sent || justSent ? "已送去理財，未確認 · 再開" : today ? `記低今日開支（${batch.length} 項）` : `記低呢日開支（${batch.length} 項）`}
       </a>
+      {sent || justSent ? <p className="money-flash" role="status">{t("money.sentHint")}</p> : null}
       <p className="soft-hint">
         預計 {totalsLine(totals)}
         {logged ? ` · 已記 ${logged} 項` : ""}
@@ -2794,7 +2862,7 @@ function NextStopCard({
   if (!total) return null;
   if (!next) {
     return (
-      <section className="next-stop done" aria-label={t("next.title")}>
+      <section key="done" className="next-stop done motion-in" aria-label={t("next.title")}>
         <p className="next-kicker">{t("next.title")}</p>
         <p className="next-done">✓ {t("next.allDone", { total })}</p>
       </section>
@@ -2807,7 +2875,7 @@ function NextStopCard({
   const kind = t(next.entry.kind === "meal" ? "kind.meal" : next.entry.kind === "hotel" ? "kind.hotel" : "kind.spot");
   const ride = next.ride ? [next.ride.mode, next.ride.detail].filter(Boolean).join(" · ") : "";
   return (
-    <section className="next-stop" aria-label={t("next.title")}>
+    <section key={next.key || next.num} className="next-stop motion-in" aria-label={t("next.title")}>
       <p className="next-kicker">
         {t("next.title")}
         <span>{t("next.progress", { done: next.done, total: next.total })}</span>
@@ -2939,13 +3007,15 @@ function dayHeadline(day: TripDay): { when: string; objective: string } {
 function FoldBox({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <section className="meals">
+    <section className={open ? "meals fold-open" : "meals"}>
       <button type="button" className="fold-card" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{title}</span>
         {count ? <em>{count}</em> : null}
         <span className="fold-go">{open ? "收起" : "展開"}</span>
       </button>
-      {open ? children : null}
+      <div className="fold-reveal" inert={open ? undefined : true} aria-hidden={open ? undefined : true}>
+        <div className="fold-reveal-inner">{children}</div>
+      </div>
     </section>
   );
 }
@@ -3200,6 +3270,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const orderRef = useRef<string[] | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const flipRef = useRef<Map<string, DOMRect> | null>(null);
   const formRef = useRef<HTMLInputElement>(null);
   const dayRows = rows.filter((row) => row.dayId === day.id);
   const entries = planEntries(day);
@@ -3222,6 +3293,17 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
     const timer = window.setTimeout(() => setFlash(""), 1600);
     return () => window.clearTimeout(timer);
   }, [flash]);
+
+  const orderKey = shown.map((entry) => entry.id).join(",");
+  useLayoutEffect(() => {
+    const prev = flipRef.current;
+    flipRef.current = null;
+    if (prev) playFlip(listRef.current, prev, dragId);
+  }, [orderKey, dragId]);
+
+  function rememberFlip() {
+    flipRef.current = readFlipMap(listRef.current);
+  }
 
   function refreshWishes() {
     window.dispatchEvent(new Event("trip-wishes"));
@@ -3327,6 +3409,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
     const rest = orderRef.current.filter((id) => id !== dragId);
     const next = [...rest.slice(0, target), dragId, ...rest.slice(target)];
     if (next.join("|") === orderRef.current.join("|")) return;
+    rememberFlip();
     orderRef.current = next;
     setDragOrder(next);
   }
@@ -3484,6 +3567,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
               <span className="tiny">可選，用嚟計到達／離開</span>
             )}
           </label>
+          <p className="plan-reorder">{t("plan.reorderHint")}</p>
           <ol className={dragId ? "plan-list dragging" : "plan-list"} ref={listRef}>
             {shown.map((entry, position) => {
               const clock = stopClockLabel(scheduleById.get(entry.id));
@@ -3498,7 +3582,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
                       onTrip={onTrip}
                     />
                   ) : null}
-                  <li data-entry={entry.id} className={entry.id === dragId ? "plan-row lifted" : "plan-row"}>
+                  <li data-entry={entry.id} data-flip={entry.id} className={entry.id === dragId ? "plan-row lifted" : "plan-row"}>
                     <button
                       className="plan-grip"
                       type="button"
@@ -3508,7 +3592,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
                       onPointerUp={dragEnd}
                       onPointerCancel={dragEnd}
                     >
-                      <GripVertical size={16} />
+                      <GripVertical size={18} />
                     </button>
                     <span className="plan-pos">{position + 1}</span>
                     <span className="plan-main">
@@ -3526,7 +3610,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
                       onSave={(value) => onTrip(setEntryDwell(trip, day.id, entry.id, value))}
                     />
                     <span className="plan-actions">
-                      <button className="stamp icon" type="button" aria-label="上移" disabled={position === 0 || Boolean(dragId)} onClick={() => onTrip(moveDayEntry(trip, day.id, entry.id, -1))}>
+                      <button className="stamp icon" type="button" aria-label="上移" disabled={position === 0 || Boolean(dragId)} onClick={() => { rememberFlip(); onTrip(moveDayEntry(trip, day.id, entry.id, -1)); }}>
                         <ArrowUp size={14} />
                       </button>
                       <button
@@ -3534,7 +3618,7 @@ function DayPlanner({ trip, day, onTrip }: { trip: TripBook; day: TripDay; onTri
                         type="button"
                         aria-label="下移"
                         disabled={position === shown.length - 1 || Boolean(dragId)}
-                        onClick={() => onTrip(moveDayEntry(trip, day.id, entry.id, 1))}
+                        onClick={() => { rememberFlip(); onTrip(moveDayEntry(trip, day.id, entry.id, 1)); }}
                       >
                         <ArrowDown size={14} />
                       </button>
@@ -3716,7 +3800,7 @@ function TravelLegRow({
   }
 
   return (
-    <li className="plan-leg">
+    <li className="plan-leg" data-flip={`leg-${from.id}-${to.id}`}>
       <div className="plan-leg-head">
         <span className="plan-leg-label">交通</span>
         <span className="pill-hint">

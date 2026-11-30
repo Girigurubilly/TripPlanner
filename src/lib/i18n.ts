@@ -37,6 +37,16 @@ const zhHK = {
   "lib.restored": "已復原「{title}」",
   "lib.reupload": "上傳同一個行程檔會更新內容。",
   "fold.more": "其他資料",
+  "empty.title": "開始第一個行程",
+  "empty.lead": "三步就睇到行程：先複製提示詞，問完 AI 之後下載 JSON，再上傳呢度。",
+  "empty.step1": "複製「用 AI 寫行程」提示詞",
+  "empty.step2": "問完之後下載 JSON 檔",
+  "empty.step3": "喺下面上傳，行程就會出現",
+  "empty.upload": "上傳 AI 產出嘅行程",
+  "empty.uploadHint": "唔使手寫 JSON。檔案只存在呢部手機，亦可選同步 Google Drive",
+  "plan.reorderHint": "拖左邊條紋，或者用 ↑↓，調今日站序",
+  "money.sentHint": "已送去理財。確認入帳之後會標 ✓",
+  "lib.open": "打開",
 } as const;
 
 export type MessageKey = keyof typeof zhHK;
@@ -55,6 +65,16 @@ const en: Partial<Record<MessageKey, string>> = {
   "next.go": "Directions",
   "next.checkIn": "Check in",
   "lib.undo": "Undo",
+  "empty.title": "Start your first trip",
+  "empty.lead": "Three steps: copy the planning prompt, download the JSON from the AI, then upload it here.",
+  "empty.step1": "Copy the “Write a trip with AI” prompt",
+  "empty.step2": "Download the JSON when it’s ready",
+  "empty.step3": "Upload it below and the trip will appear",
+  "empty.upload": "Upload an AI trip file",
+  "empty.uploadHint": "No need to write JSON by hand. It stays on this phone, with optional Google Drive sync",
+  "plan.reorderHint": "Drag the left handle, or use ↑↓, to reorder today’s stops",
+  "money.sentHint": "Sent to Money. It will show a ✓ after you confirm the entry",
+  "lib.open": "Open",
 };
 
 const TABLES: Record<Locale, Partial<Record<MessageKey, string>>> = { "zh-HK": zhHK, en };
