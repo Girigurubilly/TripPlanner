@@ -5104,3 +5104,47 @@ button.book-chip:active {
     transition: none;
   }
 }
+
+/* iPhone bar: ink on paper. An earlier pass left the title white. */
+.topbar {
+  background: color-mix(in srgb, var(--paper) 92%, #fff);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
+  gap: 4px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 8px;
+  min-height: calc(52px + env(safe-area-inset-top));
+}
+.top-title,
+.topbar .brand strong {
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.topbar .brand span {
+  color: var(--muted);
+}
+.topbar .icon-btn {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  background: var(--card);
+  color: var(--ink);
+  border-color: transparent;
+  box-shadow: 0 1px 3px rgba(60, 40, 20, 0.1);
+}
+.topbar .text-btn {
+  padding: 0 10px;
+  font-size: 0.95rem;
+}
+.app-shell main {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+}
+.dock {
+  background: color-mix(in srgb, var(--paper) 90%, #fff);
+  border-top: 1px solid var(--line);
+}

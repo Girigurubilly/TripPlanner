@@ -13,7 +13,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: APP_NAME },
-      { name: "theme-color", content: "#005d63" },
+      { name: "theme-color", content: "#f6f1e7" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: `${base}favicon.svg` },
