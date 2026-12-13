@@ -146,6 +146,13 @@ const zhHK = {
   "read.collapseDay": "收起呢日",
   "read.viewDay": "睇呢日",
   "read.photo": "攝影提示",
+  "read.journey": "行程路線",
+  "read.morning": "上午",
+  "read.afternoon": "下午",
+  "read.evening": "晚上",
+  "read.walkTransport": "步行同交通",
+  "read.jumpDays": "跳去邊日",
+  "read.today": "今日",
 } as const;
 
 export type MessageKey = keyof typeof zhHK;
@@ -273,6 +280,13 @@ const en: Partial<Record<MessageKey, string>> = {
   "read.collapseDay": "Collapse this day",
   "read.viewDay": "View this day",
   "read.photo": "Photo tips",
+  "read.journey": "Journey",
+  "read.morning": "Morning",
+  "read.afternoon": "Afternoon",
+  "read.evening": "Evening",
+  "read.walkTransport": "Walking & transport",
+  "read.jumpDays": "Jump to a day",
+  "read.today": "Today",
 };
 
 
