@@ -454,10 +454,11 @@ export function formatLegDuration(
   return en ? dur.charAt(0).toUpperCase() + dur.slice(1) : dur;
 }
 
-export function landingTab(trip: TripBook, now = new Date()): { tab: "days" | "overview"; dayId: string } {
+/** One home: the Plan page. During the trip it lands on today (expanded
+ *  and scrolled to by the overview); before/after, on the first day. */
+export function landingTab(trip: TripBook, now = new Date()): { tab: "plan"; dayId: string } {
   const today = todayDay(trip, now);
-  if (today) return { tab: "days", dayId: today.id };
-  return { tab: "overview", dayId: trip.days[0]?.id || "" };
+  return { tab: "plan", dayId: today?.id || trip.days[0]?.id || "" };
 }
 
 export function tripHasStarted(trip: TripBook, now = new Date()): boolean {

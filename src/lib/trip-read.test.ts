@@ -191,7 +191,7 @@ describe("bookingTally", () => {
 });
 
 describe("landingTab", () => {
-  it("opens a live trip on today and a future trip on overview", () => {
+  it("always lands on the plan page, on today during the trip", () => {
     const book = parseTripBook({
       schemaVersion: 1,
       id: "live-trip",
@@ -202,8 +202,8 @@ describe("landingTab", () => {
         { id: "d19", city: "milan", label: "19 Dec", title: "畫廊", spots: [], timeline: [] },
       ],
     });
-    assert.deepEqual(landingTab(book, new Date("2026-11-30T12:00:00+08:00")), { tab: "overview", dayId: "d18" });
-    assert.deepEqual(landingTab(book, new Date("2026-12-19T09:00:00+08:00")), { tab: "days", dayId: "d19" });
+    assert.deepEqual(landingTab(book, new Date("2026-11-30T12:00:00+08:00")), { tab: "plan", dayId: "d18" });
+    assert.deepEqual(landingTab(book, new Date("2026-12-19T09:00:00+08:00")), { tab: "plan", dayId: "d19" });
   });
 });
 

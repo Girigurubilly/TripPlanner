@@ -4,6 +4,7 @@ export type Locale = "zh-HK" | "en";
 
 const zhHK = {
   "tab.days": "每日",
+  "tab.plan": "計劃",
   "tab.map": "地圖",
   "tab.transport": "交通",
   "tab.eat": "美食手信",
@@ -13,7 +14,7 @@ const zhHK = {
   "tab.costs": "費用",
   "dock.label": "行程分頁",
   "more.trip": "行程",
-  "more.overviewHint": "行程總覽、城市同點解咁排",
+  "more.overviewHint": "成個計劃一頁睇晒",
   "more.guidesHint": "實用資料、注意事項",
   "more.costsHint": "已列價錢 {count} 項，估計總數",
   "more.costsEmpty": "未有列價錢",
@@ -153,12 +154,23 @@ const zhHK = {
   "read.walkTransport": "步行同交通",
   "read.jumpDays": "跳去邊日",
   "read.today": "今日",
+  "read.expandAll": "展開全部",
+  "read.collapseAll": "收起全部",
+  "read.prevDay": "上一日",
+  "read.nextDay": "下一日",
+  "read.close": "關閉",
+  "read.backToPlan": "返回計劃",
+  "read.dayTools": "呢日工具",
+  "read.mapDay": "地圖睇呢日",
+  "more.transportHint": "每段點去、幾耐、幾錢",
+  "more.eatHint": "今日餐同美食手信指南",
 } as const;
 
 export type MessageKey = keyof typeof zhHK;
 
 const en: Partial<Record<MessageKey, string>> = {
   "tab.days": "Days",
+  "tab.plan": "Plan",
   "tab.map": "Map",
   "tab.transport": "Transit",
   "tab.eat": "Food & gifts",
@@ -287,6 +299,16 @@ const en: Partial<Record<MessageKey, string>> = {
   "read.walkTransport": "Walking & transport",
   "read.jumpDays": "Jump to a day",
   "read.today": "Today",
+  "read.expandAll": "Expand all",
+  "read.collapseAll": "Collapse all",
+  "read.prevDay": "Previous day",
+  "read.nextDay": "Next day",
+  "read.close": "Close",
+  "read.backToPlan": "Back to plan",
+  "read.dayTools": "Day tools",
+  "read.mapDay": "Map this day",
+  "more.transportHint": "Each leg: how, how long, how much",
+  "more.eatHint": "Today's meals and food & gift guides",
 };
 
 

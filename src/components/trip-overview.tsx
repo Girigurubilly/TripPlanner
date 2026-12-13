@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   bookingStatusOf,
   bookingTally,
@@ -406,6 +406,11 @@ function DayCard({
   onToggle,
   onDay,
   onEntry,
+  onEditDay,
+  onMapDay,
+  prevDayId,
+  nextDayId,
+  onJumpDay,
 }: {
   trip: TripBook;
   day: TripDay;
@@ -415,6 +420,11 @@ function DayCard({
   onToggle: () => void;
   onDay: (id: string) => void;
   onEntry?: (dayId: string, entry: DayEntry) => void;
+  onEditDay?: (id: string) => void;
+  onMapDay?: (id: string) => void;
+  prevDayId?: string;
+  nextDayId?: string;
+  onJumpDay?: (id: string) => void;
 }) {
   const entries = dayEntries(day);
   const cities = dayCities(day);
@@ -518,9 +528,41 @@ function DayCard({
               <div dangerouslySetInnerHTML={{ __html: day.photoHtml }} />
             </div>
           ) : null}
-          <button type="button" className="day-card-view" onClick={() => onDay(day.id)}>
-            {t("read.viewDay")} · {day.label} ›
-          </button>
+          <div className="day-card-actions">
+            {onEditDay ? (
+              <button type="button" className="day-card-action" onClick={() => onEditDay(day.id)}>
+                ✏️ {t("read.editDay")}
+              </button>
+            ) : null}
+            {onMapDay ? (
+              <button type="button" className="day-card-action" onClick={() => onMapDay(day.id)}>
+                🗺️ {t("read.mapDay")}
+              </button>
+            ) : null}
+            <button type="button" className="day-card-action" onClick={() => onDay(day.id)}>
+              🧰 {t("read.dayTools")} ›
+            </button>
+          </div>
+          {onJumpDay && (prevDayId || nextDayId) ? (
+            <div className="day-card-pager">
+              <button
+                type="button"
+                className="day-card-page"
+                disabled={!prevDayId}
+                onClick={() => prevDayId && onJumpDay(prevDayId)}
+              >
+                ‹ {t("read.prevDay")}
+              </button>
+              <button
+                type="button"
+                className="day-card-page"
+                disabled={!nextDayId}
+                onClick={() => nextDayId && onJumpDay(nextDayId)}
+              >
+                {t("read.nextDay")} ›
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -535,12 +577,24 @@ export function TripOverview({
   onDay,
   onTrip,
   onEntry,
+  onEditDay,
+  onMapDay,
+  openDays: openDaysProp,
+  onOpenDays,
+  jump,
 }: {
   trip: TripBook;
   started?: boolean;
   onDay: (id: string) => void;
   onTrip?: (next: TripBook) => void;
   onEntry?: (dayId: string, entry: DayEntry) => void;
+  onEditDay?: (id: string) => void;
+  onMapDay?: (id: string) => void;
+  /** Lifted by the app shell so expanded days survive tab switches. */
+  openDays?: Record<string, boolean>;
+  onOpenDays?: (next: Record<string, boolean>) => void;
+  /** External request to expand + scroll to a day (search, costs…). */
+  jump?: { dayId: string; nonce: number } | null;
 }) {
   const chapters = cityChapters(trip);
   const tally = useMemo(() => bookingTally(trip), [trip]);
@@ -548,9 +602,15 @@ export function TripOverview({
   const live = started ?? tripHasStarted(trip);
   const today = todayDay(trip);
   const [openTodo, setOpenTodo] = useState(!live);
-  const [openDays, setOpenDays] = useState<Record<string, boolean>>(() =>
+  const [ownOpenDays, setOwnOpenDays] = useState<Record<string, boolean>>(() =>
     today ? { [today.id]: true } : {},
   );
+  const openDays = openDaysProp ?? ownOpenDays;
+  const setOpenDays = (next: Record<string, boolean> | ((value: Record<string, boolean>) => Record<string, boolean>)) => {
+    const value = typeof next === "function" ? next(openDays) : next;
+    if (onOpenDays) onOpenDays(value);
+    else setOwnOpenDays(value);
+  };
   const dates = dayDates(trip);
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -560,6 +620,11 @@ export function TripOverview({
       document.getElementById(`ov-day-${dayId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  useEffect(() => {
+    if (jump?.dayId) jumpDay(jump.dayId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump?.nonce]);
 
   const heroImage = trip.days.map((day) => dayHeroImage(day, dayEntries(day))).find(Boolean) || "";
 
@@ -621,7 +686,25 @@ export function TripOverview({
             ))}
           </nav>
           <section className="overview-days">
-            <SecHead title={t("read.dayCards")} en={t("read.dayCardsEn")} aside={<span>{trip.days.length}</span>} />
+            <SecHead
+              title={t("read.dayCards")}
+              en={t("read.dayCardsEn")}
+              aside={
+                <button
+                  type="button"
+                  className="ov-expand-all"
+                  onClick={() =>
+                    setOpenDays(
+                      trip.days.every((day) => openDays[day.id])
+                        ? {}
+                        : Object.fromEntries(trip.days.map((day) => [day.id, true])),
+                    )
+                  }
+                >
+                  {trip.days.every((day) => openDays[day.id]) ? t("read.collapseAll") : t("read.expandAll")}
+                </button>
+              }
+            />
             {trip.days.map((day, index) => (
               <DayCard
                 key={day.id}
@@ -633,6 +716,11 @@ export function TripOverview({
                 onToggle={() => setOpenDays((value) => ({ ...value, [day.id]: !value[day.id] }))}
                 onDay={onDay}
                 onEntry={onEntry}
+                onEditDay={onEditDay}
+                onMapDay={onMapDay}
+                prevDayId={trip.days[index - 1]?.id}
+                nextDayId={trip.days[index + 1]?.id}
+                onJumpDay={jumpDay}
               />
             ))}
           </section>

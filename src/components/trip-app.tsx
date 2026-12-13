@@ -28,6 +28,7 @@ import {
   Upload,
   Navigation,
   Search,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -118,6 +119,7 @@ import { estimateLegTravel } from "@/lib/travel-eta";
 import { startLocate, type PlaceFix } from "@/lib/geo";
 
 const TAB_ICON: Record<string, LucideIcon> = {
+  plan: BookOpen,
   overview: BookOpen,
   days: CalendarDays,
   transport: TrainFront,
@@ -131,16 +133,22 @@ const TAB_ICON: Record<string, LucideIcon> = {
   practical: Info,
 };
 
-/** Bottom dock: five fixed slots. 總覽 / 指南 / 費用 live under 更多. */
-const DOCK_TABS = ["days", "map", "transport", "eat", "more"] as const;
+/** Bottom dock: four fixed slots. 計劃 is home (holistic top + every day
+ *  inline); 交通 / 美食手信 / 費用 live under 更多, nothing is deleted. */
+const DOCK_TABS = ["plan", "map", "guides", "more"] as const;
 type DockTab = (typeof DOCK_TABS)[number];
 const DOCK_LABEL: Record<DockTab, Parameters<typeof t>[0]> = {
-  days: "tab.days",
+  plan: "tab.plan",
   map: "tab.map",
-  transport: "tab.transport",
-  eat: "tab.eat",
+  guides: "tab.guides",
   more: "tab.more",
 };
+
+/** Old tab ids (總覽/每日, incl. persisted UI state) all mean the Plan page. */
+function normalizeTab(tab: string): string {
+  if (!tab || tab === "overview" || tab === "days") return "plan";
+  return tab;
+}
 
 function motionOk(): boolean {
   return typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -413,7 +421,7 @@ function searchTrip(trip: TripBook, query: string): SearchHit[] {
 
 function focusDay(trip: TripBook, iso: string): { tab: string; dayId: string } {
   const dayId = dayIdForDate(trip, iso) || todayDay(trip)?.id || trip.days[0]?.id || "";
-  return { tab: dayId ? "days" : "", dayId };
+  return { tab: dayId ? "plan" : "", dayId };
 }
 
 function stopNames(day: TripDay): string[] {
@@ -828,10 +836,21 @@ function Book({
   onBack: () => void;
   onTrip: (next: TripBook) => void;
 }) {
-  const activeTab = tab || "overview";
+  const activeTab = normalizeTab(tab);
   const activeDay = trip.days.find((day) => day.id === dayId) || trip.days[0];
   const [lightbox, setLightbox] = useState("");
-  const [entryAt, setEntryAt] = useState<DayEntry | null>(null);
+  /** Entry detail sheet: carries its own day so it can open on top of any
+   *  view (plan, map, eat, search) without redirecting anywhere. */
+  const [entryAt, setEntryAt] = useState<{ dayId: string; entry: DayEntry } | null>(null);
+  const [planOpenDays, setPlanOpenDays] = useState<Record<string, boolean>>(() => {
+    const today = todayDay(trip);
+    return today ? { [today.id]: true } : {};
+  });
+  const [planJump, setPlanJump] = useState<{ dayId: string; nonce: number } | null>(() => {
+    const today = todayDay(trip);
+    return today ? { dayId: today.id, nonce: 1 } : null;
+  });
+  const planScroll = useRef(0);
   const [topicAt, setTopicAt] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -839,7 +858,6 @@ function Book({
   const [checkTick, setCheckTick] = useState(0);
   const [visitTick, setVisitTick] = useState(0);
   const scrollDay = useRef("");
-  const pendingEntry = useRef<DayEntry | undefined>(undefined);
   const pendingTopic = useRef<number | undefined>(undefined);
   const scrollPlace = useRef("");
   const mainRef = useRef<HTMLElement>(null);
@@ -894,12 +912,10 @@ function Book({
       if (jump.dataset.goto === "food") {
         const food = eatGuides.find((guide) => guide.id === "food" || /美食/.test(guide.label)) || eatGuides[0];
         if (activeDay) scrollPlace.current = cityLabel(activeDay.city, trip.cityNames);
-        onTab(food?.id || "food");
-        window.scrollTo({ top: 0 });
+        goTab(food?.id || "food");
         return;
       }
-      onTab(jump.dataset.goto);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      goTab(jump.dataset.goto);
     }
   }
 
@@ -910,22 +926,21 @@ function Book({
     ? "eat"
     : guideIds.has(activeTab) || activeTab === "guides"
       ? "guides"
-      : activeTab === "days" || activeTab === "transport" || activeTab === "map" || activeTab === "more"
+      : ["plan", "map", "more", "transport", "day", "costs"].includes(activeTab)
         ? activeTab
-        : "overview";
-  // Dock highlight: 總覽 / 指南 / 費用 are reached through 更多.
-  const dockTab: DockTab | "" = rootTab === "overview" ? "" : rootTab === "guides" ? "more" : (rootTab as DockTab);
+        : "plan";
+  // Dock highlight: sub-screens （交通/美食/費用/呢日工具） sit under 更多，
+  // except day tools which belong to 計劃.
+  const dockTab: DockTab =
+    rootTab === "plan" || rootTab === "day"
+      ? "plan"
+      : rootTab === "map"
+        ? "map"
+        : rootTab === "guides"
+          ? "guides"
+          : "more";
 
   const costs = useMemo(() => tripCosts(trip), [trip]);
-
-  useEffect(() => {
-    if (pendingEntry.current === undefined) {
-      setEntryAt(null);
-      return;
-    }
-    setEntryAt(pendingEntry.current);
-    pendingEntry.current = undefined;
-  }, [activeDay?.id]);
 
   useEffect(() => {
     if (pendingTopic.current === undefined) {
@@ -1006,98 +1021,154 @@ function Book({
   const checks = useMemo(() => loadChecks(trip.id), [trip.id, checkTick]);
   const bookKeys = useMemo(() => bookingKeys(trip), [trip, checkTick]);
   const hits = useMemo(() => (searching ? searchTrip(trip, query) : []), [searching, trip, query]);
-  const entrySpot = activeDay && entryAt?.kind === "spot" ? activeDay.spots[entryAt.index] : undefined;
-  const entryMeal = activeDay && entryAt?.kind === "meal" ? activeDay.meals[entryAt.index] : undefined;
-  const entryHotel = activeDay && entryAt?.kind === "hotel" ? activeDay.hotels[entryAt.index] : undefined;
+  const detailDay = entryAt ? trip.days.find((day) => day.id === entryAt.dayId) || activeDay : undefined;
+  const entrySpot = detailDay && entryAt?.entry.kind === "spot" ? detailDay.spots[entryAt.entry.index] : undefined;
+  const entryMeal = detailDay && entryAt?.entry.kind === "meal" ? detailDay.meals[entryAt.entry.index] : undefined;
+  const entryHotel = detailDay && entryAt?.entry.kind === "hotel" ? detailDay.hotels[entryAt.entry.index] : undefined;
   const detailItem = entrySpot || entryMeal || entryHotel;
   const detailKey =
-    activeDay && entryAt
-      ? entryAt.kind === "meal"
-        ? mealVisitKey(activeDay.id, entryAt.index)
-        : entryAt.kind === "hotel"
-          ? hotelVisitKey(activeDay.id, entryAt.index)
-          : visitKey(activeDay.id, entryAt.index)
+    detailDay && entryAt
+      ? entryAt.entry.kind === "meal"
+        ? mealVisitKey(detailDay.id, entryAt.entry.index)
+        : entryAt.entry.kind === "hotel"
+          ? hotelVisitKey(detailDay.id, entryAt.entry.index)
+          : visitKey(detailDay.id, entryAt.entry.index)
       : "";
   const spotView = useMemo(() => (detailItem ? presentSpot(detailItem) : null), [detailItem]);
   let screenTitle = trip.title;
-  if (detailItem) screenTitle = detailItem.name;
-  else if (activeTab === "costs") screenTitle = t("tab.costs");
+  if (activeTab === "costs") screenTitle = t("tab.costs");
+  else if (rootTab === "transport") screenTitle = t("tab.transport");
+  else if (rootTab === "eat") screenTitle = openEat?.label || t("tab.eat");
+  else if (rootTab === "map") screenTitle = t("tab.map");
+  else if (rootTab === "more") screenTitle = t("tab.more");
+  else if (rootTab === "day" && activeDay) screenTitle = `${activeDay.label} · ${t("read.dayTools")}`;
   else if (topic) screenTitle = topic.title === "內容" && openGuide ? openGuide.label : topic.title;
   else if (openGuide) screenTitle = openGuide.label;
   else if (rootTab === "guides") screenTitle = t("tab.guides");
-  const subScreen = Boolean(searching || detailItem || topic || openGuide || activeTab === "costs" || rootTab === "guides");
+  const subScreen = Boolean(
+    searching || planning || topic || openGuide || rootTab === "day" || rootTab === "transport" || rootTab === "eat" || activeTab === "costs",
+  );
+
+  /** Single predictable tab switch: leaving 計劃 remembers its scroll,
+   *  returning restores it (expanded days are lifted state, so they stay). */
+  function goTab(id: string) {
+    const target = normalizeTab(id);
+    if (rootTab === "plan" && target !== "plan") planScroll.current = window.scrollY;
+    onTab(target);
+    if (target === "plan") {
+      requestAnimationFrame(() => window.scrollTo({ top: planScroll.current }));
+    } else {
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  /** Jump to a day on the Plan page: expand it and scroll to it, in place. */
+  function jumpToPlanDay(dayId: string) {
+    onDay(dayId);
+    setPlanJump({ dayId, nonce: Date.now() });
+    if (rootTab !== "plan") onTab("plan");
+  }
+
+  /** Entry detail opens as a sheet over the current view — no redirect,
+   *  scroll and expanded state underneath are untouched. */
+  const sheetPushed = useRef(false);
+  function openEntry(dayId: string, entry: DayEntry) {
+    setEntryAt({ dayId, entry });
+    if (!sheetPushed.current) {
+      sheetPushed.current = true;
+      window.history.pushState({ tripSheet: true }, "");
+    }
+  }
+  function closeEntry() {
+    if (sheetPushed.current) {
+      sheetPushed.current = false;
+      window.history.back();
+    }
+    setEntryAt(null);
+  }
+  useEffect(() => {
+    const onPop = () => {
+      if (sheetPushed.current) {
+        sheetPushed.current = false;
+        setEntryAt(null);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    if (!entryAt) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeEntry();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryAt]);
 
   function openCosts() {
-    costsFrom.current = rootTab === "overview" ? "overview" : "more";
-    onTab("costs");
-    window.scrollTo({ top: 0 });
+    costsFrom.current = rootTab === "plan" ? "plan" : "more";
+    goTab("costs");
   }
 
   function openHit(hit: SearchHit) {
     setSearching(false);
     setQuery("");
     if (hit.kind === "guide" && hit.guideId) {
-      pendingEntry.current = undefined;
-      setEntryAt(null);
-      onTab(hit.guideId);
-      window.scrollTo({ top: 0 });
+      goTab(hit.guideId);
       return;
     }
-    if (hit.kind === "wish" || hit.kind === "note") {
-      pendingEntry.current = undefined;
-      setEntryAt(null);
-      onTab("days");
-      if (hit.dayId && hit.dayId !== activeDay?.id) onDay(hit.dayId);
-      window.scrollTo({ top: 0 });
+    if (hit.kind === "wish" || hit.kind === "note" || hit.kind === "day") {
+      if (hit.dayId) jumpToPlanDay(hit.dayId);
       return;
     }
     const entry =
       hit.kind === "spot" || hit.kind === "meal" || hit.kind === "hotel"
         ? { kind: hit.kind, index: hit.index }
         : null;
-    pendingEntry.current = entry || undefined;
-    onTab("days");
-    if (hit.dayId === activeDay?.id) {
-      setEntryAt(entry);
-      pendingEntry.current = undefined;
-    } else {
-      onDay(hit.dayId);
+    if (entry && hit.dayId) {
+      if (rootTab === "plan") requestAnimationFrame(() => window.scrollTo({ top: planScroll.current }));
+      openEntry(hit.dayId, entry);
     }
-    window.scrollTo({ top: 0 });
   }
 
   function goBack() {
+    if (entryAt !== null) {
+      closeEntry();
+      return;
+    }
     if (planning) {
       setPlanning(false);
+      if (rootTab !== "day") goTab("plan");
       return;
     }
     if (searching) {
       setSearching(false);
       setQuery("");
-      return;
-    }
-    if (entryAt !== null) {
-      setEntryAt(null);
+      if (rootTab === "plan") requestAnimationFrame(() => window.scrollTo({ top: planScroll.current }));
       return;
     }
     if (topicAt !== null) {
       pendingTopic.current = undefined;
       setTopicAt(null);
-      onTab("guides");
+      goTab("guides");
       return;
     }
     if (rootTab === "guides" && openGuide) {
-      onTab("guides");
+      goTab("guides");
       return;
     }
     if (activeTab === "costs") {
-      onTab(costsFrom.current);
-      window.scrollTo({ top: 0 });
+      goTab(costsFrom.current);
       return;
     }
-    if (subScreen) {
-      onTab("more");
-      window.scrollTo({ top: 0 });
+    if (rootTab === "day" || rootTab === "transport" || rootTab === "eat") {
+      goTab(rootTab === "day" ? "plan" : "more");
       return;
     }
     onBack();
@@ -1107,10 +1178,9 @@ function Book({
     setSearching(false);
     setPlanning(false);
     setQuery("");
-    setEntryAt(null);
     setTopicAt(null);
-    onTab(id);
-    window.scrollTo({ top: 0 });
+    if (entryAt) closeEntry();
+    goTab(id);
   }
 
   return (
@@ -1132,22 +1202,10 @@ function Book({
         )}
         {searching ? null : (
           <>
-            <button
-              className={rootTab === "overview" && activeTab !== "costs" ? "text-btn on" : "text-btn"}
-              type="button"
-              aria-current={rootTab === "overview" && activeTab !== "costs" ? "page" : undefined}
-              onClick={() => {
-                setSearching(false);
-                setPlanning(false);
-                setEntryAt(null);
-                setTopicAt(null);
-                onTab("overview");
-                window.scrollTo({ top: 0 });
-              }}
-            >
-              {t("read.overview")}
-            </button>
-            <button className="icon-btn" type="button" aria-label={t("read.search")} onClick={() => setSearching(true)}>
+            <button className="icon-btn" type="button" aria-label={t("read.search")} onClick={() => {
+                if (rootTab === "plan") planScroll.current = window.scrollY;
+                setSearching(true);
+              }}>
               <Search size={18} aria-hidden="true" />
             </button>
           </>
@@ -1172,74 +1230,15 @@ function Book({
           </section>
         ) : null}
 
-        {!searching && detailItem && activeDay ? (
-          <article className="screen reading">
-            {entryMeal ? <p className="spot-badge-row"><span className="badge meal">🍽️ 用餐{entryMeal.slot ? ` · ${entryMeal.slot}` : ""}</span></p> : null}
-            {entryHotel ? <p className="spot-badge-row"><span className="badge hotel">🛏️ 住宿</span></p> : null}
-            {detailItem.badge ? <p className="spot-badge-row"><span className={`badge ${detailItem.tone}`}>{detailItem.badge}</span></p> : null}
-            {(() => {
-              const status = cardBookingStatus(detailItem, bookKeys, checks);
-              if (!status || !activeDay) return null;
-              return (
-                <p className="spot-badge-row">
-                  <BookChip status={status} onToggle={() => onTrip(toggleBookingStatus(trip, activeDay.id, { entryId: detailItem.id }, status))} />
-                </p>
-              );
-            })()}
-            {mapLink(detailItem) ? (
-              <a className="btn primary nav-go" href={mapLink(detailItem)} target="_blank" rel="noopener">
-                <Navigation size={18} aria-hidden="true" />
-                導航
-              </a>
-            ) : null}
-            {activeDay && detailKey ? (
-              <CheckIn
-                at={visits[detailKey] || ""}
-                onToggle={() => toggleVisit(trip.id, detailKey, visits[detailKey] || "")}
-              />
-            ) : null}
-            {spotView && (spotView.hours || spotView.address || spotView.price) ? (
-              <dl className="facts">
-                {spotView.hours ? <div><dt>時間</dt><dd>{spotView.hours}</dd></div> : null}
-                {spotView.address ? <div><dt>地點</dt><dd>{spotView.address}</dd></div> : null}
-                {spotView.price ? <div><dt>費用</dt><dd>{spotView.price}</dd></div> : null}
-              </dl>
-            ) : null}
-            {activeDay && detailItem ? (
-              <SpotMoney trip={trip} day={activeDay} itemRef={detailItem.id} label={detailItem.name} price={spotView?.price || detailItem.price} blank category={entryMeal ? "meal" : entryHotel ? "hotel" : "sight"} slot={entryMeal?.slot} hours={entryMeal?.hours || spotView?.hours || detailItem.hours} />
-            ) : null}
-            {detailItem.image ? (
-              <figure className="spot-figure">
-                <a href={detailItem.image} target="_blank" rel="noopener">
-                  <img src={detailItem.image} alt={detailItem.name} loading="lazy" />
-                </a>
-              </figure>
-            ) : null}
-            {spotView ? <SpotBody brief={spotView.brief} deep={spotView.deep} /> : null}
-            {detailItem.refLink ? (
-              <p className="spot-ref">
-                <a href={detailItem.refLink} target="_blank" rel="noreferrer">
-                  📖 {detailItem.refLabel || "參考遊記"}
-                </a>
-              </p>
-            ) : null}
-            {entrySpot ? <SpotDining day={activeDay} spot={entrySpot} guide={trip.guides.find((item) => item.id === "food" || /美食/.test(item.label))} /> : null}
-          </article>
-        ) : null}
-
-        {!searching && !detailItem && activeTab === "costs" ? (
+        {!searching && activeTab === "costs" ? (
           <CostsScreen
             trip={trip}
             costs={costs}
-            onDay={(id) => {
-              onDay(id);
-              onTab("days");
-              window.scrollTo({ top: 0 });
-            }}
+            onDay={jumpToPlanDay}
           />
         ) : null}
 
-        {!searching && !detailItem && !planning && rootTab === "overview" && activeTab !== "costs" ? (
+        {!searching && !planning && rootTab === "plan" ? (
           <article className="screen reading">
             <TripOverview
               trip={trip}
@@ -1247,20 +1246,22 @@ function Book({
               onTrip={onTrip}
               onDay={(id) => {
                 onDay(id);
-                onTab("days");
+                goTab("day");
+              }}
+              onEntry={openEntry}
+              onEditDay={(id) => {
+                planScroll.current = window.scrollY;
+                onDay(id);
+                setPlanning(true);
                 window.scrollTo({ top: 0 });
               }}
-              onEntry={(dayId, entry) => {
-                pendingEntry.current = entry;
-                onTab("days");
-                if (dayId === activeDay?.id) {
-                  setEntryAt(entry);
-                  pendingEntry.current = undefined;
-                } else {
-                  onDay(dayId);
-                }
-                window.scrollTo({ top: 0 });
+              onMapDay={(id) => {
+                onDay(id);
+                goTab("map");
               }}
+              openDays={planOpenDays}
+              onOpenDays={setPlanOpenDays}
+              jump={planJump}
             />
             {costs.count ? (
               <button className="cost-entry" type="button" onClick={openCosts}>
@@ -1286,11 +1287,11 @@ function Book({
           </article>
         ) : null}
 
-        {!searching && !detailItem && planning && rootTab === "days" && activeDay ? (
+        {!searching && planning && activeDay ? (
           <section className="screen planner-sheet">
             <div className="day-tools">
-              <button className="btn primary" type="button" onClick={() => setPlanning(false)}>
-                {t("read.closeEditor")}
+              <button className="btn primary" type="button" onClick={goBack}>
+                ‹ {t("read.closeEditor")} · {t("read.backToPlan")}
               </button>
             </div>
             <DayPlanner key={`plan-${activeDay.id}`} trip={trip} day={activeDay} onTrip={onTrip} />
@@ -1298,7 +1299,7 @@ function Book({
           </section>
         ) : null}
 
-        {!searching && !detailItem && !planning && rootTab === "days" && activeDay ? (
+        {!searching && !planning && rootTab === "day" && activeDay ? (
           <DayScreen
             trip={trip}
             day={activeDay}
@@ -1310,43 +1311,29 @@ function Book({
               window.scrollTo({ top: 0 });
             }}
             onDay={(id) => {
-              setEntryAt(null);
               onDay(id);
               window.scrollTo({ top: 0 });
             }}
-            onSpot={(index) => {
-              setEntryAt({ kind: "spot", index });
-              window.scrollTo({ top: 0 });
-            }}
-            onMeal={(index) => {
-              setEntryAt({ kind: "meal", index });
-              window.scrollTo({ top: 0 });
-            }}
-            onHotel={(index) => {
-              setEntryAt({ kind: "hotel", index });
-              window.scrollTo({ top: 0 });
-            }}
-            onMap={() => onTab("map")}
+            onSpot={(index) => openEntry(activeDay.id, { kind: "spot", index })}
+            onMeal={(index) => openEntry(activeDay.id, { kind: "meal", index })}
+            onHotel={(index) => openEntry(activeDay.id, { kind: "hotel", index })}
+            onMap={() => goTab("map")}
             visits={visits}
           />
         ) : null}
 
-        {!searching && !detailItem && rootTab === "transport" ? <Transport trip={trip} dayId={activeDay?.id || ""} onDay={onDay} /> : null}
+        {!searching && rootTab === "transport" ? <Transport trip={trip} dayId={activeDay?.id || ""} onDay={onDay} /> : null}
 
-        {!searching && !detailItem && rootTab === "map" && activeDay ? (
+        {!searching && rootTab === "map" && activeDay ? (
           <TripMap
             trip={trip}
             day={activeDay}
             onDay={onDay}
-            onEntry={(entry) => {
-              setEntryAt(entry);
-              onTab("days");
-              window.scrollTo({ top: 0 });
-            }}
+            onEntry={(entry) => openEntry(activeDay.id, entry)}
           />
         ) : null}
 
-        {!searching && !detailItem && rootTab === "eat" ? (
+        {!searching && rootTab === "eat" ? (
           <section className="screen">
             {activeDay ? (
               <div className="food-day-block">
@@ -1364,7 +1351,7 @@ function Book({
                           <p className="food-meal-meta">{[meal.hours, meal.price, meal.address, meal.note].filter(Boolean).join(" · ")}</p>
                         ) : null}
                         <div className="food-meal-actions">
-                          <button className="ghost" type="button" onClick={() => { setEntryAt({ kind: "meal", index }); window.scrollTo({ top: 0 }); }}>
+                          <button className="ghost" type="button" onClick={() => openEntry(activeDay.id, { kind: "meal", index })}>
                             詳情
                           </button>
                           <SpotMoney trip={trip} day={activeDay} itemRef={meal.id} label={meal.name} price={meal.price} compact blank category="meal" slot={meal.slot} hours={meal.hours} />
@@ -1386,10 +1373,7 @@ function Book({
                       type="button"
                       className={openEat && guide.id === openEat.id ? "on" : ""}
                       aria-pressed={Boolean(openEat && guide.id === openEat.id)}
-                      onClick={() => {
-                        onTab(guide.id);
-                        window.scrollTo({ top: 0 });
-                      }}
+                      onClick={() => goTab(guide.id)}
                     >
                       {guide.label}
                     </button>
@@ -1449,9 +1433,10 @@ function Book({
           </section>
         ) : null}
 
-        {!searching && !detailItem && rootTab === "guides" && !openGuide ? (
+        {!searching && rootTab === "guides" && !openGuide ? (
           <section className="screen">
             <SecHead as="h1" title={t("tab.guides")} en={t("sec.guidesEn")} />
+            {!guideMenus.length ? <p className="muted">暫無指南。</p> : null}
             {guideMenus.map((menu) => (
               <div key={menu.guide.id}>
                 <h2 className="sheet-label">{chipTitle(menu.guide.label)}</h2>
@@ -1463,9 +1448,7 @@ function Book({
                         key={`${menu.guide.id}-${item.index}`}
                         onClick={() => {
                           pendingTopic.current = item.index;
-                          setEntryAt(null);
-                          onTab(menu.guide.id);
-                          window.scrollTo({ top: 0 });
+                          goTab(menu.guide.id);
                         }}
                       >
                         <span className="navrow-main">
@@ -1480,7 +1463,7 @@ function Book({
           </section>
         ) : null}
 
-        {!searching && !detailItem && openGuide && topicAt === null ? (
+        {!searching && openGuide && topicAt === null ? (
           <section className="screen">
             {guideParsed?.lead ? <div className="reading lede-block" dangerouslySetInnerHTML={{ __html: guideParsed.lead }} /> : null}
             <div className="sheet">
@@ -1505,11 +1488,11 @@ function Book({
           </section>
         ) : null}
 
-        {!searching && !detailItem && topic ? (
+        {!searching && topic ? (
           <article className="screen reading" dangerouslySetInnerHTML={{ __html: topicHtml || topic.html }} />
         ) : null}
 
-        {!searching && !detailItem && rootTab === "more" ? (
+        {!searching && rootTab === "more" ? (
           <MoreScreen
             trip={trip}
             costs={costs}
@@ -1519,26 +1502,98 @@ function Book({
                 openCosts();
                 return;
               }
-              onTab(id);
-              window.scrollTo({ top: 0 });
+              goTab(id);
             }}
             onLibrary={onBack}
           />
         ) : null}
 
-        {trip.footer && !searching && !detailItem && topicAt === null && rootTab !== "map" && rootTab !== "overview" ? <p className="foot">{trip.footer}</p> : null}
-        {!searching && !detailItem && topicAt === null && rootTab === "overview" && activeTab !== "costs" ? (
+        {trip.footer && !searching && topicAt === null && rootTab !== "map" && rootTab !== "plan" ? <p className="foot">{trip.footer}</p> : null}
+        {!searching && !planning && topicAt === null && rootTab === "plan" ? (
           <button className="btn save-trip" type="button" onClick={() => void downloadTrip(trip)}>
             <Download size={18} aria-hidden="true" />
             儲存行程
           </button>
         ) : null}
       </main>
+        {detailItem && detailDay ? (
+          <div className="entry-sheet-backdrop" onClick={closeEntry} role="presentation">
+          <article
+            className="entry-sheet reading"
+            role="dialog"
+            aria-modal="true"
+            aria-label={detailItem.name}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="entry-sheet-head">
+              <span className="entry-sheet-grab" aria-hidden="true" />
+              <p className="entry-sheet-day">
+                {detailDay.label}
+                {detailDay.title ? ` · ${detailDay.title}` : ""}
+              </p>
+              <h2 className="entry-sheet-title">{detailItem.name}</h2>
+              <button className="icon-btn entry-sheet-close" type="button" aria-label={t("read.close")} onClick={closeEntry}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            {entryMeal ? <p className="spot-badge-row"><span className="badge meal">🍽️ 用餐{entryMeal.slot ? ` · ${entryMeal.slot}` : ""}</span></p> : null}
+            {entryHotel ? <p className="spot-badge-row"><span className="badge hotel">🛏️ 住宿</span></p> : null}
+            {detailItem.badge ? <p className="spot-badge-row"><span className={`badge ${detailItem.tone}`}>{detailItem.badge}</span></p> : null}
+            {(() => {
+              const status = cardBookingStatus(detailItem, bookKeys, checks);
+              if (!status || !detailDay) return null;
+              return (
+                <p className="spot-badge-row">
+                  <BookChip status={status} onToggle={() => onTrip(toggleBookingStatus(trip, detailDay.id, { entryId: detailItem.id }, status))} />
+                </p>
+              );
+            })()}
+            {mapLink(detailItem) ? (
+              <a className="btn primary nav-go" href={mapLink(detailItem)} target="_blank" rel="noopener">
+                <Navigation size={18} aria-hidden="true" />
+                導航
+              </a>
+            ) : null}
+            {detailDay && detailKey ? (
+              <CheckIn
+                at={visits[detailKey] || ""}
+                onToggle={() => toggleVisit(trip.id, detailKey, visits[detailKey] || "")}
+              />
+            ) : null}
+            {spotView && (spotView.hours || spotView.address || spotView.price) ? (
+              <dl className="facts">
+                {spotView.hours ? <div><dt>時間</dt><dd>{spotView.hours}</dd></div> : null}
+                {spotView.address ? <div><dt>地點</dt><dd>{spotView.address}</dd></div> : null}
+                {spotView.price ? <div><dt>費用</dt><dd>{spotView.price}</dd></div> : null}
+              </dl>
+            ) : null}
+            {detailDay && detailItem ? (
+              <SpotMoney trip={trip} day={detailDay} itemRef={detailItem.id} label={detailItem.name} price={spotView?.price || detailItem.price} blank category={entryMeal ? "meal" : entryHotel ? "hotel" : "sight"} slot={entryMeal?.slot} hours={entryMeal?.hours || spotView?.hours || detailItem.hours} />
+            ) : null}
+            {detailItem.image ? (
+              <figure className="spot-figure">
+                <a href={detailItem.image} target="_blank" rel="noopener">
+                  <img src={detailItem.image} alt={detailItem.name} loading="lazy" />
+                </a>
+              </figure>
+            ) : null}
+            {spotView ? <SpotBody brief={spotView.brief} deep={spotView.deep} /> : null}
+            {detailItem.refLink ? (
+              <p className="spot-ref">
+                <a href={detailItem.refLink} target="_blank" rel="noreferrer">
+                  📖 {detailItem.refLabel || "參考遊記"}
+                </a>
+              </p>
+            ) : null}
+            {entrySpot ? <SpotDining day={detailDay} spot={entrySpot} guide={trip.guides.find((item) => item.id === "food" || /美食/.test(item.label))} /> : null}
+          </article>
+        </div>
+        ) : null}
       <nav className="dock" aria-label={t("dock.label")}>
         {DOCK_TABS.map((slot) => {
           const Icon = TAB_ICON[slot];
           const on = dockTab === slot;
-          const target = slot === "eat" ? eatGuides[0]?.id || "food" : slot;
+          const target = slot;
           return (
             <button key={slot} type="button" aria-current={on ? "page" : undefined} data-on={on ? "true" : undefined} onClick={() => openDock(target)}>
               {Icon ? (
@@ -2977,7 +3032,8 @@ function MoreScreen({
   onLibrary: () => void;
 }) {
   const rows: { id: string; icon: LucideIcon; label: string; hint: string }[] = [
-    { id: "overview", icon: TAB_ICON.overview, label: t("tab.overview"), hint: t("more.overviewHint") },
+    { id: "transport", icon: TAB_ICON.transport, label: t("tab.transport"), hint: t("more.transportHint") },
+    { id: "eat", icon: TAB_ICON.eat, label: t("tab.eat"), hint: t("more.eatHint") },
   ];
   if (hasGuides) rows.push({ id: "guides", icon: TAB_ICON.practical, label: t("tab.guides"), hint: t("more.guidesHint") });
   rows.push({
