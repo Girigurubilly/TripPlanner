@@ -1250,6 +1250,17 @@ function Book({
                 onTab("days");
                 window.scrollTo({ top: 0 });
               }}
+              onEntry={(dayId, entry) => {
+                pendingEntry.current = entry;
+                onTab("days");
+                if (dayId === activeDay?.id) {
+                  setEntryAt(entry);
+                  pendingEntry.current = undefined;
+                } else {
+                  onDay(dayId);
+                }
+                window.scrollTo({ top: 0 });
+              }}
             />
             {costs.count ? (
               <button className="cost-entry" type="button" onClick={openCosts}>

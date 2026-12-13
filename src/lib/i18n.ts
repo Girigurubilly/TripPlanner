@@ -136,6 +136,16 @@ const zhHK = {
   "read.walkKm": "今日步行約 {km} km",
   "read.fullOverview": "完整總覽",
   "read.fullOverviewEn": "FULL NOTES",
+  "read.anchors": "重要行程",
+  "read.anchorsEn": "ANCHORS",
+  "read.budget": "預算",
+  "read.budgetEn": "BUDGET",
+  "read.dayCards": "每日一覽",
+  "read.dayCardsEn": "DAY BY DAY",
+  "read.expandDay": "展開呢日",
+  "read.collapseDay": "收起呢日",
+  "read.viewDay": "睇呢日",
+  "read.photo": "攝影提示",
 } as const;
 
 export type MessageKey = keyof typeof zhHK;
@@ -253,6 +263,16 @@ const en: Partial<Record<MessageKey, string>> = {
   "read.walkKm": "About {km} km walking today",
   "read.fullOverview": "Full overview",
   "read.fullOverviewEn": "FULL NOTES",
+  "read.anchors": "Anchors",
+  "read.anchorsEn": "ANCHORS",
+  "read.budget": "Budget",
+  "read.budgetEn": "BUDGET",
+  "read.dayCards": "Day by day",
+  "read.dayCardsEn": "DAY BY DAY",
+  "read.expandDay": "Expand this day",
+  "read.collapseDay": "Collapse this day",
+  "read.viewDay": "View this day",
+  "read.photo": "Photo tips",
 };
 
 

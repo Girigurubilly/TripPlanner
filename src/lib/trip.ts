@@ -117,6 +117,27 @@ export type TripDay = {
   /** Cities visited this date (transfer days). Omitted = [day.city]. */
   cities?: string[];
   callouts?: TripCallout[];
+  /** Optional one-line day summary for the overview day card (zh-Hant). */
+  summary?: string;
+  /** Optional per-day photo advice HTML for the overview day card. */
+  photoHtml?: string;
+};
+
+/** Optional trip anchor shown on the overview (flight / train / key booking).
+ *  dayId links the card to that day; omitted = display only. */
+export type TripAnchor = {
+  icon?: string;
+  label: string;
+  detail?: string;
+  dayId?: string;
+};
+
+/** Optional budget block for the overview. Amounts are display strings so
+ *  ranges ("€1,533–2,078") work; share (0–100) sizes the bar segments. */
+export type TripBudget = {
+  total: string;
+  note?: string;
+  parts?: { label: string; amount?: string; share?: number }[];
 };
 
 export type RationalePoint = { label: string; text: string };
@@ -199,6 +220,10 @@ export type TripBook = {
   /** Optional city display names from the JSON (city code → label, e.g.
    *  { osaka: "大阪" }). Preferred over the built-in CITY_LABEL fallback. */
   cityNames?: Record<string, string>;
+  /** Optional overview anchors (flights, trains). Omitted = section hidden. */
+  anchors?: TripAnchor[];
+  /** Optional overview budget block. Omitted = section hidden. */
+  budget?: TripBudget;
 };
 
 const CITY_LABEL: Record<string, string> = {
@@ -647,6 +672,50 @@ function parseCallouts(value: unknown): TripCallout[] {
     if (lead) out.lead = lead;
     return [out];
   });
+}
+
+function parseAnchors(value: unknown): TripAnchor[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    const label = asString(row.label).trim().slice(0, 80);
+    if (!label) return [];
+    const out: TripAnchor = { label };
+    const icon = asString(row.icon).trim().slice(0, 8);
+    if (icon) out.icon = icon;
+    const detail = asString(row.detail).trim().slice(0, 120);
+    if (detail) out.detail = detail;
+    const dayId = asString(row.dayId).trim().slice(0, 80);
+    if (dayId) out.dayId = dayId;
+    return [out];
+  }).slice(0, 12);
+}
+
+function parseBudget(value: unknown): TripBudget | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const total = asString(row.total).trim().slice(0, 80);
+  if (!total) return undefined;
+  const out: TripBudget = { total };
+  const note = asString(row.note).trim().slice(0, 200);
+  if (note) out.note = note;
+  if (Array.isArray(row.parts)) {
+    const parts = row.parts.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const part = item as Record<string, unknown>;
+      const label = asString(part.label).trim().slice(0, 40);
+      if (!label) return [];
+      const entry: { label: string; amount?: string; share?: number } = { label };
+      const amount = asString(part.amount).trim().slice(0, 40);
+      if (amount) entry.amount = amount;
+      const share = typeof part.share === "number" ? part.share : Number(part.share);
+      if (Number.isFinite(share) && share > 0) entry.share = Math.min(100, share);
+      return [entry];
+    }).slice(0, 8);
+    if (parts.length) out.parts = parts;
+  }
+  return out;
 }
 
 function parseCities(value: unknown, fallback: string): string[] | undefined {
@@ -1361,6 +1430,10 @@ function parseDay(value: unknown, index: number): TripDay {
   if (cities) parsed.cities = cities;
   const callouts = parseCallouts(day.callouts);
   if (callouts.length) parsed.callouts = callouts;
+  const summary = asString(day.summary).trim().slice(0, 200);
+  if (summary) parsed.summary = summary;
+  const photoHtml = sanitizeHtml(asString(day.photoHtml));
+  if (photoHtml) parsed.photoHtml = photoHtml;
   // Timeline is validated against the parsed entries (unknown id / duplicate -> legacy path).
   parsed.timeline = parseTimeline(day.timeline, parsed.spots, parsed.meals, parsed.hotels);
   return parsed;
@@ -1455,6 +1528,10 @@ export function parseTripBook(value: unknown): TripBook {
     if (code && label && !cityNames[code]) cityNames[code] = label;
   });
   if (Object.keys(cityNames).length) trip.cityNames = cityNames;
+  const anchors = parseAnchors(raw.anchors);
+  if (anchors.length) trip.anchors = anchors;
+  const budget = parseBudget(raw.budget);
+  if (budget) trip.budget = budget;
   trip.days = attachRides(trip.days, trip.transport.blocks);
   const hasBody =
     trip.overviewHtml ||

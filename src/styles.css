@@ -5148,3 +5148,45 @@ button.book-chip:active {
   background: color-mix(in srgb, var(--paper) 90%, #fff);
   border-top: 1px solid var(--line);
 }
+
+/* Overview v1: anchors, budget, expandable day cards (data from trip JSON) */
+.anchor-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 14px}
+.anchor-card{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-sm);padding:11px 12px;font:inherit;color:var(--ink);box-shadow:var(--shadow)}
+.anchor-card b{display:block;font-size:.92rem}
+.anchor-card span{display:block;margin-top:2px;font-size:.8rem;color:var(--muted)}
+button.anchor-card{cursor:pointer}
+.budget-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);padding:13px 14px;margin:0 0 14px;box-shadow:var(--shadow)}
+.budget-total{font-size:1.15rem}
+.budget-note{margin:4px 0 0;font-size:.85rem;color:var(--muted)}
+.budget-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;margin:11px 0 4px;background:var(--na-bg)}
+.budget-seg{display:block;height:100%}
+.budget-seg.seg-0{background:var(--accent)}
+.budget-seg.seg-1{background:var(--gold)}
+.budget-seg.seg-2{background:#a34a3a}
+.budget-seg.seg-3{background:var(--teal)}
+.budget-seg.seg-4{background:#9aa3ad}
+.budget-parts{list-style:none;margin:8px 0 0;padding:0}
+.budget-parts li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line);font-size:.88rem}
+.budget-parts li:first-child{border-top:0}
+.day-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);margin:0 0 10px;box-shadow:var(--shadow);overflow:hidden}
+.day-card.today{border-left:5px solid var(--gold)}
+.day-card-head{position:relative;display:block;width:100%;text-align:left;background:transparent;border:0;padding:12px 34px 10px 14px;font:inherit;color:var(--ink);cursor:pointer}
+.day-card-top{display:flex;justify-content:space-between;gap:10px;font-size:.85rem}
+.day-card-city{color:var(--muted);font-size:.78rem;text-align:right}
+.day-card-title{display:block;font-weight:700;font-size:1.02rem;margin:3px 0 2px}
+.day-card-summary{display:block;font-size:.88rem;color:var(--ink)}
+.day-card-line{display:block;font-size:.82rem;color:var(--muted);line-height:1.5;margin-top:3px}
+.day-card-chev{position:absolute;right:13px;top:12px;color:var(--muted)}
+.day-card-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0 14px 11px}
+.day-card-chip{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:3px 4px 3px 10px}
+.day-card-detail{border-top:1px solid var(--line);padding:8px 10px 12px}
+.day-card-timeline{list-style:none;margin:0;padding:0}
+.day-card-entry{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:10px 4px;font:inherit;color:var(--ink);cursor:pointer;min-height:44px}
+.day-card-timeline li:last-child .day-card-entry{border-bottom:0}
+.day-card-entry b{font-variant-numeric:tabular-nums;font-size:.88rem}
+.day-card-entry-name{flex:1}
+.day-card-entry small{color:var(--muted)}
+.day-card-photo{background:var(--paper);border-radius:var(--radius-sm);padding:10px 12px;margin:10px 0 0;font-size:.9rem;line-height:1.55}
+.day-card-photo-head{margin:0 0 4px;font-weight:700}
+.day-card-photo p{margin:0}
+.day-card-view{display:block;width:100%;margin-top:10px;padding:11px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper);font:inherit;font-weight:600;color:var(--accent);cursor:pointer;min-height:44px}
